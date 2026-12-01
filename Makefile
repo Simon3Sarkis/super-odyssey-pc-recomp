@@ -238,6 +238,20 @@ $(PTBR_TEST): $(filter-out $(B)/rt/main.o,$(RT_OBJ)) $(BACKEND_OBJ) $(UI_OBJ) $(
 test-ptbr-installer: $(PTBR_TEST)
 	$(PY) tools/test_ptbr_install.py $(PTBR_TEST)
 
+# The BSD (bsd:u / bsd:s) and sfdnsres services on host sockets: tests/bsd_test.c drives the handlers directly against
+# an in-process TCP and UDP echo server (the kernel is linked for g_rt_unwind, no guest threads). No game files needed.
+BSD_TEST_SRC := tests/bsd_test.c tests/bsd_test_stubs.c runtime/services/bsd.c runtime/services/sfdnsres.c runtime/kernel.c
+BSD_TEST := $(B)/test_bsd$(if $(filter windows,$(PLATFORM)),.exe)
+$(BSD_TEST): $(BSD_TEST_SRC) runtime/hle.h runtime/ipc.h runtime/kernel.h runtime/cpu.h runtime/rt.h runtime/platform.h \
+		runtime/settings.h runtime/services/sfdnsres.h tests/host_netdb.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Wno-format -DBSD_TEST_NO_HOST_NETDB -Itests -Iruntime -Iruntime/nvn $(OSFLAGS) \
+		-o $@ $(BSD_TEST_SRC) $(if $(filter windows,$(PLATFORM)),-lws2_32,) -lpthread
+
+.PHONY: test-bsd
+test-bsd: $(BSD_TEST)
+	$(BSD_TEST)
+
 # The host-folder filesystem (runtime/services/fs.c: fsp-srv's IFile / IDirectory on the SD card and save data):
 # tests/fs_hostfs_test.c drives service_lookup's fsp-srv entry on a temporary folder - an object's last guest reference
 # (runtime/ipc.c service_release -> on_close) must close its host fd / DIR, or Windows can't delete a file still open
@@ -263,10 +277,12 @@ endif
 # ok/FAIL and exiting non-zero on a FAIL. `make test-win-native` builds and runs them: on a Windows host with the
 # build's own compiler (the CI's windows-2022 runner: MSYS2 UCRT64 clang), on a Linux host with clang's MinGW target
 # under Wine (WINE=... for Proton-GE's, WIN_PREFIX=<a throwaway prefix>).
-#   1. tests/win_fs_test.c  fsp-srv: a file / folder opened through it can be deleted once the guest closes it, and
-#                           after a reboot (tests/fs_hostfs_test.c's Windows counterpart)
-#   2. tests/win_wine_test.c  Wine detection is off on real Windows (runtime/gamebuild.c's zig_clang); under Wine the
-#                             check is skipped, with a note
+#   1. tests/win_bsd_reboot_test.c  bsd:u / bsd:s: a blocking Recv and a blocking Accept return when a reboot's stop
+#                                   runs (bsd_reboot_stop), as tests/bsd_test.c's reboot section does on Linux
+#   2. tests/win_fs_test.c          fsp-srv: a file / folder opened through it can be deleted once the guest closes it,
+#                                   and after a reboot (tests/fs_hostfs_test.c's Windows counterpart)
+#   3. tests/win_wine_test.c        Wine detection is off on real Windows (runtime/gamebuild.c's zig_clang); under Wine
+#                                   the check is skipped, with a note
 WINE       ?= wine
 WIN_PREFIX ?= $(CURDIR)/build/wineprefix
 ifeq ($(PLATFORM),windows)
@@ -281,6 +297,15 @@ WIN_CC        ?= clang --target=x86_64-w64-mingw32 -D_FILE_OFFSET_BITS=64 -D_POS
 WIN_TEST_RUN  := WINEPREFIX="$(WIN_PREFIX)" WINEDEBUG=-all "$(WINE)"
 WIN_TEST_LIBS := -lws2_32 -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
 endif
+
+WIN_BSD_TEST := $(B)/win_bsd_reboot_test.exe
+$(WIN_BSD_TEST): tests/win_bsd_reboot_test.c tests/bsd_test_stubs.c runtime/services/bsd.c runtime/services/sfdnsres.c \
+		runtime/kernel.c runtime/hle.h runtime/ipc.h runtime/kernel.h runtime/cpu.h runtime/rt.h runtime/platform.h \
+		runtime/settings.h runtime/services/sfdnsres.h
+	@mkdir -p $(dir $@)
+	$(WIN_CC) -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Wno-format -Itests -Iruntime -Iruntime/nvn \
+		-o $@ tests/win_bsd_reboot_test.c tests/bsd_test_stubs.c runtime/services/bsd.c runtime/services/sfdnsres.c \
+		runtime/kernel.c $(WIN_TEST_LIBS)
 
 WIN_FS_TEST := $(B)/win_fs_test.exe
 $(WIN_FS_TEST): tests/win_fs_test.c runtime/services/fs.c runtime/ipc.c runtime/ipc.h runtime/kernel.h runtime/hle.h \
@@ -300,8 +325,9 @@ test-win-native:
 	@echo "test-win-native: a Windows host, or a Linux host with clang's MinGW target and Wine"; exit 2
 else
 .PHONY: test-win-native
-test-win-native: $(WIN_FS_TEST) $(WIN_WINE_TEST)
+test-win-native: $(WIN_BSD_TEST) $(WIN_FS_TEST) $(WIN_WINE_TEST)
 	@mkdir -p "$(WIN_PREFIX)"  # (Wine refuses a prefix folder that isn't there; it fills it on the first run)
+	$(WIN_TEST_RUN) $(WIN_BSD_TEST)
 	$(WIN_TEST_RUN) $(WIN_FS_TEST)
 	$(WIN_TEST_RUN) $(WIN_WINE_TEST)
 endif

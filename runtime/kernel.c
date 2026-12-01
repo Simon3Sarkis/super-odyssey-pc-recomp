@@ -211,6 +211,27 @@ static uint64_t next_thread_id = 0x50;
 volatile int g_rt_unwind;
 static KThread *g_threads;  // every thread of this boot (g_klock)
 
+// Host waits that only end when their service asked (a blocking host call: bsd.c's sockets): registered by the service
+// before use, run as unwinding starts (see rt_unwind_hook, rt.h). kernel.c doesn't know the services.
+#define MAX_UNWIND_HOOKS 4
+static void (*unwind_hooks[MAX_UNWIND_HOOKS])(void);
+static int n_unwind_hooks;
+
+void rt_unwind_hook(void (*fn)(void)) {
+    if (!fn) return;
+    for (int i = 0; i < n_unwind_hooks; i++)
+        if (unwind_hooks[i] == fn) return;
+    if (n_unwind_hooks < MAX_UNWIND_HOOKS) unwind_hooks[n_unwind_hooks++] = fn;
+}
+
+// Reboot's first step: the guest threads are told to stop, and the host waits that would otherwise sit in the host
+// kernel until data comes end now. (A thread that reaches such a call after this is not left there: bsd_handler runs
+// bsd_reboot_stop as its first act while g_rt_unwind is set, bsd.c.)
+static void unwind_start(void) {
+    g_rt_unwind = 1;
+    for (int i = 0; i < n_unwind_hooks; i++) unwind_hooks[i]();
+}
+
 void rt_unwind_point(void) {
     if (__builtin_expect(g_rt_unwind, 0) && t_cur) longjmp(t_cur->unwind, 1);
 }
@@ -1034,7 +1055,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
 
 // Reboot, step 1: stop every guest thread (see rt_unwind_point) and join it. `idle` keeps the window responsive.
 void kernel_stop_threads(void (*idle)(void)) {
-    g_rt_unwind = 1;
+    unwind_start();  // (g_rt_unwind, then the host waits that registered: a socket call returns now)
     uint64_t t0 = plat_now_ns(), logged = t0;
     for (;;) {
         int live = 0;

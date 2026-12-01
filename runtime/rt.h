@@ -104,6 +104,11 @@ void rt_request_reboot(int kind);  // any thread; the window loop (ui_run) retur
 int rt_reboot_requested(void);
 extern volatile int g_rt_unwind;   // set while guest threads are being stopped (kernel.c)
 void rt_unwind_point(void);        // guest threads: unwind to thread_main if a reboot is stopping them
+// A host wait that only ends when asked (a service's blocking host call: bsd.c's sockets): a service registers its stop
+// here once, and kernel_stop_threads runs every one as unwinding starts, before it waits for the guest threads - so a
+// thread sitting in such a call wakes, returns through its svc, and reaches the reboot's safe point. The function runs
+// on every reboot: it must be safe to call again.
+void rt_unwind_hook(void (*fn)(void));
 
 // ---- ui (runtime/nvn/metal.m)
 int ui_run(void);  // window loop; returns the reboot kind requested (the window stays open)

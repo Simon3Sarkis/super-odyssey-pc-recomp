@@ -3912,7 +3912,8 @@ static const struct NativeCat { const char *name; int tab; void (*page)(float); 
 static void native_page(float scale) {
     ImGuiIO &io = ImGui::GetIO();
     ImGuiContext *g = ImGui::GetCurrentContext();
-    float W = io.DisplaySize.x, H = io.DisplaySize.y, u = H / 720.0f;
+    // (sized by the height, and by the width on a window narrower than about 4:3: every shape fits, centred)
+    float W = io.DisplaySize.x, H = io.DisplaySize.y, u = fminf(H / 720.0f, W / 1000.0f);
     static int last_frame = -10, shown = -2, came_from = -1;
     bool opened = ImGui::GetFrameCount() - last_frame > 1;
     last_frame = ImGui::GetFrameCount();
@@ -3961,9 +3962,9 @@ static void native_page(float scale) {
         dl->AddCircle(c, 11 * u, col, 0, 4 * u);
     }
     // the rows: a column in the middle, as wide as the game's (narrower on a narrow window); the list of categories
-    // narrower and to the right, as the game's Options list
-    float foot = 58 * u, desc_h = 68 * u, lw = fminf(820 * u, W - 140 * u), lx = (W - lw) * 0.5f, ly = 100 * u, margin = 50 * u;
-    if (cat < 0) lw = fminf(420 * u, W - 140 * u), lx = W * 0.62f - lw * 0.3f, lx = fminf(lx, W - lw - 40 * u), ly = 120 * u;
+    // narrower, also in the middle (owner 2026-12-11)
+    float foot = 58 * u, desc_h = 76 * u, lw = fminf(820 * u, W - 140 * u), lx = (W - lw) * 0.5f, ly = 100 * u, margin = 50 * u;
+    if (cat < 0) lw = fminf(420 * u, W - 140 * u), lx = (W - lw) * 0.5f, ly = 120 * u;
     ImGui::SetCursorScreenPos(ImVec2(lx - margin + shift, ly));
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, fmaxf(0.01f, fade * ease));
     ImGui::BeginChild(cat < 0 ? "##nlist" : "##npage", ImVec2(lw + margin, H - foot - desc_h - ly), ImGuiChildFlags_None,
@@ -3999,7 +4000,7 @@ static void native_page(float scale) {
         if (pend > 0)
             snprintf(msg, sizeof msg, pend == 1 ? tr_fmt("%d setting needs a restart to apply (%s)")
                                                 : tr_fmt("%d settings need a restart to apply (%s)"), pend, pend_summary);
-        float y = H - foot - desc_h + 6 * u, dw = fminf(820 * u, W - 140 * u);
+        float y = H - foot - desc_h + 14 * u, dw = fminf(820 * u, W - 140 * u);  // (a gap under a part-shown last row)
         dl->AddText(font, 19 * u, ImVec2((W - dw) * 0.5f, y), pend > 0 ? theme_u32(kWarnV) : kTextDim, pend > 0 ? msg : d.c_str(), NULL, dw);
     }
     // the footer: white under a gold line, its hints on the right

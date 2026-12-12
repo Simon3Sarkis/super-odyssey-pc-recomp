@@ -243,14 +243,21 @@ static void deadzone(int32_t *x, int32_t *y, bool right) {
 }
 
 // Controller buttons (and the triggers as buttons) -> Switch buttons through g_bind_pad; the sticks stay the sticks.
-static void recompute_pad(void) {
-    uint32_t host = test_pad;
+static uint32_t pad_held_back;  // buttons held when a menu closed: the game doesn't get them until they're let go
+static uint32_t read_pad_host(void) {
+    uint32_t host = 0;
     if (pad && !host_test) {
         for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
             if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)i)) host |= 1u << i;
         if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) host |= 1u << PADB_LTRIGGER;
         if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) host |= 1u << PADB_RTRIGGER;
     }
+    return host;
+}
+static void recompute_pad(void) {
+    uint32_t host = read_pad_host();
+    pad_held_back &= host;
+    host = (host & ~pad_held_back) | test_pad;
     uint64_t b = 0;
     for (int i = 0; i < BIND_PAD_COUNT; i++)
         if (g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT && (host >> g_bind_pad[i] & 1) &&
@@ -644,10 +651,17 @@ void input_mouse_window(SDL_Window *w) {
     if (nlog++ < 8) LOG("[input] mouse camera: pointer %s\n", want ? "held (moves the camera)" : "free");
 }
 
-// Forget held keys (the menu took focus); the gamepad is re-read on its next event.
+// Forget held keys (the menu took focus) and the controller's buttons as the game last had them: a button let go while
+// a menu had the controller never told the game (its release went to the menu). Owner on the Steam Deck, 2026-12-11:
+// back out of Options > PC Settings and it opened again - the A press that opened it was still "held" for the game,
+// and came back as a new press on the PC Settings row when the page closed. What is still held now stays away from
+// the game until it is let go.
 void input_reset(void) {
     memset(keys_down, 0, sizeof keys_down);
     recompute_keyboard();
+    pad_held_back = read_pad_host();
+    atomic_store(&pad_buttons, 0);
+    recompute_pad();
     atomic_store(&pending_presses, 0);
     atomic_store(&shake_pad_down, false);
     atomic_store(&walk_pad_down, false);

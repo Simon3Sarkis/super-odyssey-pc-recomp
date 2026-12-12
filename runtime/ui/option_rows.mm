@@ -12,6 +12,7 @@
 #include "option_rows.h"
 #include "option_notes.h"
 #include "../rt.h"  // (LOG)
+#include "../settings.h"  // (reduce_motion)
 #include "i18n.h"
 #include "osk.h"
 #include "theme.h"
@@ -38,14 +39,17 @@ const Theme k_theme_game = {
 const Theme *g_theme = &k_theme_game;
 
 static bool g_only;  // (opt_native: the game's page)
+static bool g_cap_want;  // (the game's page: the selected row's cap, glided there by opt_end)
+static ImVec2 g_cap_at;
+static float g_cap_h;
 void opt_native(bool on) { g_only = on; }
 bool opt_native_on(void) { return g_only; }
 void opt_native_section(const char *title) {  // (a grey bar across the column, the title in white - as the game's)
     ImVec2 p = ImGui::GetCursorScreenPos();
     float w = ImGui::GetContentRegionAvail().x, fs = ImGui::GetFontSize(), h = fs * 1.35f;
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(112, 112, 110, 230));
-    dl->AddText(ImVec2(p.x + fs * 0.3f, p.y + (h - fs) * 0.5f), IM_COL32(255, 255, 255, 255), tr(title));
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), theme_u32(ImVec4(112 / 255.0f, 112 / 255.0f, 110 / 255.0f, 0.9f)));
+    dl->AddText(ImVec2(p.x + fs * 0.3f, p.y + (h - fs) * 0.5f), theme_u32(ImVec4(1, 1, 1, 1)), tr(title));
     ImGui::Dummy(ImVec2(w, h));
 }
 
@@ -283,7 +287,7 @@ static int row(const char *label_en, const std::string &value_en, bool changed, 
         float fs = ImGui::GetFontSize(), lit_t = ui_anim_float(row_id ^ 0x101u, lit ? 1.0f : 0.0f, 18.0f, lit ? 1.0f : 0.0f);
         if (lit_t > 0.02f) dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), theme_u32(kSurfaceHoverV, lit_t));
         dl->AddLine(ImVec2(p.x, p.y + h - 1), ImVec2(p.x + w, p.y + h - 1), theme_u32(kLineV), fmaxf(1, g_scale));
-        if (foc) cap_cursor(dl, ImVec2(p.x - h * 0.42f, p.y + h * 0.5f), h * 0.6f);
+        if (foc) g_cap_want = true, g_cap_at = ImVec2(p.x - h * 0.42f, p.y + h * 0.5f), g_cap_h = h * 0.6f;  // (drawn by opt_end)
         float vx0 = p.x + w * 0.62f, vx1 = p.x + w - fs * 0.4f, aw = fs * 0.32f, cy = p.y + h * 0.5f;
         ImU32 ink = off ? kTextOff : kText;
         dl->PushClipRect(p, ImVec2(has_box ? vx0 - fs * 0.3f : p.x + w, p.y + h), true);
@@ -739,6 +743,20 @@ void opt_end(void) {
     g_last_row_focused = false;
     ImGui::PopStyleVar();
     if (g_only) {  // (the native page: the description is the page's to show)
+        // the cap glides to the selected row, as the game's cursor does (a new page or Reduce menu animations: there at once)
+        static ImVec2 at;
+        static int seen_frame = -10;
+        static std::string seen_page;
+        if (g_cap_want) {
+            int f = ImGui::GetFrameCount();
+            bool snap = f - seen_frame > 2 || seen_page != g_page || g_settings.reduce_motion;
+            float k = 1.0f - expf(-ImGui::GetIO().DeltaTime * 22.0f);
+            at = snap ? g_cap_at : ImVec2(at.x + (g_cap_at.x - at.x) * k, at.y + (g_cap_at.y - at.y) * k);
+            seen_frame = f, seen_page = g_page;
+            float bob = g_settings.reduce_motion ? 0 : sinf((float)ImGui::GetTime() * 4.0f) * g_cap_h * 0.035f;
+            cap_cursor(ImGui::GetWindowDrawList(), ImVec2(at.x, at.y + bob), g_cap_h);
+        }
+        g_cap_want = false;
         if (!g_desc_hover.empty()) g_desc_shown = g_desc_hover;
         else if (!g_desc_focus.empty()) g_desc_shown = g_desc_focus;
         ImGui::PopID();

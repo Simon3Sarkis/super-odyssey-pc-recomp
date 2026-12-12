@@ -344,6 +344,15 @@ static ImGuiKey key_from_scancode(SDL_Scancode sc) {
 // bottom button on Xbox / PlayStation / Steam Deck controllers, the right one on Nintendo's (owner 2026-11-16: it was
 // the Nintendo layout on every controller, so B / Circle confirmed there).
 static ImGuiKey key_from_pad(SDL_JoystickID pad, Uint8 b) {
+    // The game's own pages (native_page, opened from its Options): its buttons, by place - the game's A confirms and its
+    // B goes back, as on the Options screen under them (owner on the Steam Deck, 2026-12-11: B didn't go back there).
+    // By place also because the Deck sends each press twice, from its own controller and from Steam's virtual one,
+    // and a label each way made one press both confirm and back: on the list, confirm won and reopened the page.
+    if (g_native_page.load() && (b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_EAST)) {
+        if (b == g_bind_pad[BIND_A]) return ImGuiKey_GamepadFaceDown;
+        if (b == g_bind_pad[BIND_B]) return ImGuiKey_GamepadFaceRight;
+        return b == SDL_GAMEPAD_BUTTON_EAST ? ImGuiKey_GamepadFaceDown : ImGuiKey_GamepadFaceRight;  // (the game's places)
+    }
     if (b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_EAST) {
         SDL_Gamepad *gp = SDL_GetGamepadFromID(pad);
         SDL_GamepadButtonLabel l = gp ? SDL_GetGamepadButtonLabel(gp, (SDL_GamepadButton)b) : SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
@@ -3895,6 +3904,7 @@ static void game_look_sounds(void) {
 // tab: its title and hairline, the rows in the game's font under grey section bars, the selected row's description
 // under them, the white footer. The rows are the menu's own (opt_native: the same code, applied and saved the same
 // way). B goes back a page; F1 opens the whole menu (on that tab).
+extern "C" int kbprompts_style(void);  // nvn/kbprompts.c: the game's prompts (0 its own, 1 keyboard, 2 Xbox, 3 PlayStation)
 static const struct NativeCat { const char *name; int tab; void (*page)(float); } k_native_cats[] = {
     {"Display", 0, [](float) { tab_display(); }}, {"Graphics", 3, [](float) { tab_graphics(); }},
     {"Performance", 4, [](float) { tab_performance(); }}, {"Audio", 1, [](float) { tab_audio(); }},
@@ -3906,17 +3916,31 @@ static void native_page(float scale) {
     static int last_frame = -10, shown = -2, came_from = -1;
     bool opened = ImGui::GetFrameCount() - last_frame > 1;
     last_frame = ImGui::GetFrameCount();
-    if (opened) g_native_cat = -1, shown = -2, came_from = -1;
+    // the game's motion: the whole page fades in over its Options (and out at the end); a page slides in from the right
+    // going in, from the left coming back; Reduce menu animations: none
+    static float fade, slide, dir;
+    static bool closing;
+    if (opened) g_native_cat = -1, shown = -2, came_from = -1, fade = 0, closing = false;
     int cat = g_native_cat.load();
     bool first = cat != shown;  // (this page's first frame: the cursor on its first row, or back on its category)
+    if (first) slide = 0, dir = opened ? 0.5f : cat >= 0 ? 1.0f : -1.0f;
     shown = cat;
-    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, theme_u32(kPanelV));  // (the Options list under it hidden)
+    {
+        bool still = g_settings.reduce_motion;
+        float dt = fminf(io.DeltaTime, 0.05f);
+        fade = still ? (closing ? 0.0f : 1.0f) : fminf(1, fmaxf(0, fade + (closing ? -dt / 0.14f : dt / 0.16f)));
+        slide = still ? 1.0f : fminf(1, slide + dt / 0.22f);
+        if (closing && fade <= 0) { closing = false; set_open(false); return; }
+    }
+    float ease = 1 - (1 - slide) * (1 - slide) * (1 - slide), shift = (1 - ease) * 70 * u * dir;
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, theme_u32(kPanelV, fade));  // (the Options list under it hidden)
     ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
     ImGui::SetNextWindowSize(io.DisplaySize, ImGuiCond_Always);
     if (opened) ImGui::SetNextWindowFocus();
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, fmaxf(0.01f, fade));
     ImGui::Begin("##native", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                        ImGuiWindowFlags_NoBackground);
     ImGui::PopStyleVar(3);
@@ -3925,7 +3949,7 @@ static void native_page(float scale) {
     float base = ImGui::GetFontSize();
     ImDrawList *dl = ImGui::GetWindowDrawList();
     // the title, its hairline and the game's gear
-    dl->AddText(big, 40 * u, ImVec2(60 * u, 22 * u), kText, cat < 0 ? tr("PC Settings") : tr(k_native_cats[cat].name));
+    dl->AddText(big, 40 * u, ImVec2(60 * u + shift * 0.5f, 22 * u), theme_u32(kTextV, ease), cat < 0 ? tr("PC Settings") : tr(k_native_cats[cat].name));
     dl->AddLine(ImVec2(0, 86 * u), ImVec2(W, 86 * u), theme_u32(kLineV), fmaxf(1, u));
     {
         ImVec2 c(W - 80 * u, 54 * u);
@@ -3940,7 +3964,8 @@ static void native_page(float scale) {
     // narrower and to the right, as the game's Options list
     float foot = 58 * u, desc_h = 68 * u, lw = fminf(820 * u, W - 140 * u), lx = (W - lw) * 0.5f, ly = 100 * u, margin = 50 * u;
     if (cat < 0) lw = fminf(420 * u, W - 140 * u), lx = W * 0.62f - lw * 0.3f, lx = fminf(lx, W - lw - 40 * u), ly = 120 * u;
-    ImGui::SetCursorScreenPos(ImVec2(lx - margin, ly));
+    ImGui::SetCursorScreenPos(ImVec2(lx - margin + shift, ly));
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, fmaxf(0.01f, fade * ease));
     ImGui::BeginChild(cat < 0 ? "##nlist" : "##npage", ImVec2(lw + margin, H - foot - desc_h - ly), ImGuiChildFlags_None,
                       ImGuiWindowFlags_NavFlattened);
     if (first) ImGui::SetScrollY(0);
@@ -3962,6 +3987,7 @@ static void native_page(float scale) {
     opt_native(false);
     ImGui::Dummy(ImVec2(0, 10 * u));
     ImGui::EndChild();
+    ImGui::PopStyleVar();
     // the selected row's description (its first paragraph) - or the settings waiting for a restart
     {
         std::string d = cat < 0 ? std::string() : opt_native_desc();
@@ -3988,7 +4014,17 @@ static void native_page(float scale) {
         ImVec2 at(W - 40 * u - last_w, H - foot + (foot - hh) * 0.5f + 1 * u);
         float x0 = at.x;
         const char *act = cat < 0 ? "Select" : "Change";
-        if (pad) key_cap(dl, at, fam == 2 ? "Cross" : "A", act, scale), key_cap(dl, at, fam == 2 ? "Circle" : "B", "Back", scale);
+        // (the buttons by the game's prompts: the game's A and B are its right and bottom buttons, so with Xbox or
+        // PlayStation prompts they show as B / A or Circle / Cross, as the game's own footer under this page does)
+        int st = kbprompts_style();
+        if (st == 1) st = fam == 1 ? 2 : fam == 2 ? 3 : 0;  // (keyboard prompts, a controller in hand: its own)
+        auto name = [&](int b) {
+            bool east = b == SDL_GAMEPAD_BUTTON_EAST, south = b == SDL_GAMEPAD_BUTTON_SOUTH;
+            if (st == 3 && (east || south)) return east ? "Circle" : "Cross";
+            if (st == 2 && (east || south)) return east ? "B" : "A";
+            return b == g_bind_pad[BIND_A] ? "A" : "B";  // (the game's own names)
+        };
+        if (pad) key_cap(dl, at, name(g_bind_pad[BIND_A]), act, scale), key_cap(dl, at, name(g_bind_pad[BIND_B]), "Back", scale);
         else key_cap(dl, at, cat < 0 ? "Enter" : "Left / Right", act, scale), key_cap(dl, at, "F1", "All settings", scale),
              key_cap(dl, at, "Esc", "Back", scale);
         last_w = at.x - x0 - 26 * scale;
@@ -3996,15 +4032,18 @@ static void native_page(float scale) {
     }
     quit_dialog(scale);
     ptbr_dialog(scale);
-    if (pick >= 0) g_native_cat = pick;  // (its page from the next frame)
+    if (closing) {}  // (fading out: nothing more)
+    else if (pick >= 0) g_native_cat = pick;  // (its page from the next frame)
     else if (!opened && !first && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) && !ui_text_busy() && !g_quit_prompt.load() &&
              (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
-        if (cat < 0) set_open(false);
-        else came_from = cat, g_native_cat = -1, odyssey_options_sound(SOUND_CANCEL);  // (back to the list, on that category)
+        odyssey_options_sound(SOUND_CANCEL);
+        if (cat < 0) closing = true, g_game_look = false;  // (fades out, then closes - its sound now, not again at the close)
+        else came_from = cat, g_native_cat = -1;  // (back to the list, on that category)
     }
-    game_look_sounds();
+    if (!closing) game_look_sounds();
     ImGui::PopFont();
     ImGui::End();
+    ImGui::PopStyleVar();
 }
 
 #ifdef __APPLE__

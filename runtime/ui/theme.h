@@ -52,8 +52,9 @@ extern const Theme k_theme_game;
 #define kWarnV         (g_theme->warn)
 #define kRound         (g_theme->round)
 
-static inline ImU32 theme_u32(ImVec4 c, float alpha = -1) {
+static inline ImU32 theme_u32(ImVec4 c, float alpha = -1) {  // (faded with the window: the style's Alpha)
     if (alpha >= 0) c.w = alpha;
+    if (ImGui::GetCurrentContext()) c.w *= ImGui::GetStyle().Alpha;
     return ImGui::ColorConvertFloat4ToU32(c);
 }
 #define kAccent theme_u32(kAccentV)

@@ -183,6 +183,10 @@ static int wanted_style(void) {
     }
 }
 
+// The game's prompts' style (menu.mm native_page: its footer names the same buttons): 0 the game's own (Nintendo),
+// 1 keyboard, 2 Xbox, 3 PlayStation
+int kbprompts_style(void) { return wanted_style(); }
+
 bool kbprompts_active(void) {
     if (g_ever) return true;
     int st = wanted_style();

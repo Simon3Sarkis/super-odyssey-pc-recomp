@@ -84,7 +84,8 @@ warp, loading) show flat for the moment.
 ## The sun's shadows: one fit for both eyes
 
 The game fits the sun's shadow map to the view's camera in every draw (`al::GraphicsSystemInfo::updateViewGpu` ->
-`al::ShadowDirector::updateViewGpu(view, camera, projection)`, 1.4.1 `0x700079e2c0`), so each eye had a map of its own.
+`al::ShadowDirector::updateViewGpu(view, camera, projection)`, 1.0.0 `0x7000a1e0d4`, 1.4.1 `0x700079e2c0`), so each eye
+had a map of its own.
 Where a shadow texel is about as wide as the eyes are apart the two maps rasterise a shadow differently - there in one
 eye, gone in the other, changing as the camera turns. That is Shadow distance Very high in a large kingdom: the Sand
 Kingdom's one map reaches 13,000 units, 52,000 at Very high (about 25 units a texel at Shadow quality High; the eyes
@@ -98,8 +99,9 @@ scene's projection there and sets the flag for the length of the draw: the map's
 eyes and the same as in 2D, and each eye still looks it up through its own view matrix. Checked: with that camera moved
 200,000 units aside every sun shadow goes (it alone decides the fit); 14 camera angles around the Odyssey in the Sand
 Kingdom, matched 2D and 3D runs (`ODYSSEY_HOST_INPUT` shots after `RSTICK_LEFT` steps), at Very high and at the Switch's
-distance; a shop, the cabin and the flight to the Wooded Kingdom. 1.4.1 only (the offsets are that build's); on 1.0.0,
-and with `ODYSSEY_STEREO_SHADOW_FIT=0`, each eye keeps its own fit.
+distance; a shop, the cabin and the flight to the Wooded Kingdom. Both game versions: the director's layout is the same
+in 1.0.0 and 1.4.1, only its place in the graphics system differs (+0xb0 / +0xb8). `ODYSSEY_STEREO_SHADOW_FIT=0`: each
+eye its own fit, as before.
 
 What else was tried, for the next reader: the eye in the projection instead of the view matrix (it never reaches the
 draw - `StageScene::drawMain` builds its projection anew from the scene projection's near, far, angle, aspect and

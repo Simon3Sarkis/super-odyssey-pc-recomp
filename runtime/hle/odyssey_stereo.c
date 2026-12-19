@@ -111,8 +111,9 @@ static float convergence_update(const float *pose, int eye) {
     return g_convergence;
 }
 
-// The sun's shadow map, the same for both eyes (1.4.1). The game fits that map to the view's camera each draw
-// (al::GraphicsSystemInfo::updateViewGpu -> al::ShadowDirector::updateViewGpu(view, camera, projection), 0x700079e2c0),
+// The sun's shadow map, the same for both eyes. The game fits that map to the view's camera each draw
+// (al::GraphicsSystemInfo::updateViewGpu -> al::ShadowDirector::updateViewGpu(view, camera, projection), 1.0.0
+// 0x7000a1e0d4, 1.4.1 0x700079e2c0),
 // so each eye had its own fit - and where a shadow texel is about as wide as the eyes are apart (Shadow distance Very
 // high in a large kingdom: 52,000 units in one map, ~25 units a texel, the eyes ~35 apart) the two maps rasterise a
 // shadow differently: present in one eye, gone in the other, changing as the camera turns (owner, 2026-12-19: the
@@ -123,20 +124,22 @@ static float convergence_update(const float *pose, int eye) {
 // otherwise). Here: the camera as the game made it - before the eye - and the scene's projection are put there and the
 // flag is set for the length of the draw (odyssey_stereo_draw_end clears it). The map's fit and contents are then the
 // same in both eyes, and the same as in 2D; the lookups still go through each eye's own view matrix.
-// scene: the StageScene (+0x90 the LiveActorKit, its +0x38 the GraphicsSystemInfo, its +0xb8 the shadow director).
+// scene: the StageScene (+0x90 the LiveActorKit, its +0x38 the GraphicsSystemInfo, its +0xb0 the shadow director -
+// 1.4.1: +0xb8; the director's own layout is the same in both builds, read from each one's update and updateViewGpu).
 // ODYSSEY_STEREO_SHADOW_FIT=0 (tests): each eye's own fit, as before.
 static uint64_t g_flag_at;
 static uint8_t g_flag_was;
 static bool guest_ptr(uint64_t p, uint64_t room) { return p >= GUEST_LO && p < GUEST_HI - room && !(p & 3); }
 static void shadow_fit_shared(uint64_t scene, uint64_t cam) {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("ODYSSEY_STEREO_SHADOW_FIT"); on = loader_main_is_v141() && !(e && !atoi(e)); }
+    static uint64_t director_at;
+    if (on < 0) { const char *e = getenv("ODYSSEY_STEREO_SHADOW_FIT"); on = !(e && !atoi(e)); director_at = loader_main_is_v141() ? 0xb8 : 0xb0; }
     if (!on || !g_projection || !guest_ptr(scene, 0x98)) return;
     uint64_t kit = *(uint64_t *)(uintptr_t)(scene + 0x90);
     if (!guest_ptr(kit, 0x40)) return;
     uint64_t gfx = *(uint64_t *)(uintptr_t)(kit + 0x38);
     if (!guest_ptr(gfx, 0xc0)) return;
-    uint64_t sd = *(uint64_t *)(uintptr_t)(gfx + 0xb8);
+    uint64_t sd = *(uint64_t *)(uintptr_t)(gfx + director_at);
     if (!guest_ptr(sd, 0x160)) return;
     uint64_t table = *(uint64_t *)(uintptr_t)(sd + 0x20);
     if (!guest_ptr(table, 0x18)) return;

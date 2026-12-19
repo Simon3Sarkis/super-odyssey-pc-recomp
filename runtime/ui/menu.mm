@@ -1482,6 +1482,12 @@ static void tab_display(void) {
                    "the camera usually follows him from 800-1500 away). Nearer things stand out of the screen, farther ones "
                    "sit behind it.");
     if (!g_settings.stereo_mode) opt_disable_next();
+    opt_toggle("3D at the full frame rate", &g_settings.stereo_full_rate, false,
+               "Off: the two eyes share the frame rate you chose - a 3D picture every second frame (165 FPS: 82 3D pictures a "
+               "second), never fewer than 60. The game then draws as much each second as it does in 2D, and holds its rate "
+               "wherever 2D does. On: a 3D picture every frame, which draws everything twice as often - smoother where the PC "
+               "keeps up, and uneven where it doesn't.");
+    if (!g_settings.stereo_mode) opt_disable_next();
     opt_toggle("Swap eyes", &g_settings.stereo_swap_eyes, false,
                "The left eye's picture on the right and the other way round, for a display or viewer that expects them "
                "that way. If the 3D looks inside out (far things in front), turn this on.");

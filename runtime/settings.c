@@ -676,6 +676,7 @@ void settings_load(void) {
         else if (!strcmp(key, "stereo_converge_scale")) g_settings.stereo_converge_scale = clampi(atoi(val), 50, 200);
         else if (!strcmp(key, "stereo_convergence")) g_settings.stereo_convergence = clampi(atoi(val), 100, 20000);
         else if (!strcmp(key, "stereo_swap_eyes")) g_settings.stereo_swap_eyes = atoi(val) != 0;
+        else if (!strcmp(key, "stereo_full_rate")) g_settings.stereo_full_rate = atoi(val) != 0;
         else if (!strcmp(key, "console_mode")) g_settings.console_mode = !strcmp(val, "handheld") ? CONSOLE_HANDHELD : CONSOLE_DOCKED;
         else if (!strcmp(key, "game_dynres")) g_settings.game_dynres = atoi(val) != 0;
         else if (!strcmp(key, "frame_interp")) {}  // (120 FPS interpolation: removed 2026-11-16 - it crashed; an old "1" is ignored)
@@ -899,6 +900,7 @@ void settings_save(void) {
     fprintf(f, "stereo_converge_scale = %d\n", g_settings.stereo_converge_scale);
     fprintf(f, "stereo_convergence = %d\n", g_settings.stereo_convergence);
     fprintf(f, "stereo_swap_eyes = %d\n", g_settings.stereo_swap_eyes);
+    fprintf(f, "stereo_full_rate = %d\n", g_settings.stereo_full_rate);
     fprintf(f, "game_dynres = %d\n", g_settings.game_dynres);
     if (g_settings.aniso) fprintf(f, "aniso = %d\n", g_settings.aniso);
     else fprintf(f, "aniso = game\n");

@@ -2579,7 +2579,8 @@ static void native_brake(uint64_t now) {
     uint64_t prev = last;
     last = now;
     if (!on || !prev || now <= prev || hz <= 60 || vk_native_brake()) return;
-    double d = (double)(now - prev), period = 1e9 / hz;
+    extern double odyssey_present_periods(void);  // (stereo 3D sharing the rate: a window frame every second period)
+    double d = (double)(now - prev), period = 1e9 / hz * odyssey_present_periods();
     int k = n++ % 120;
     bool late = d > period * 1.5;
     nslow += late - slow[k];
@@ -2647,7 +2648,8 @@ static void rate_control(uint64_t now) {
     }
     // (a step above the display's refresh can't be shown faster than the display: judged by the display's period)
     int disp = g_display_hz, shown = disp > 0 && tier > disp ? disp : tier;
-    double d = (double)(now - prev) / 1e6, period = 1000.0 / shown;
+    extern double odyssey_present_periods(void);  // (stereo 3D sharing the rate: a window frame every second period)
+    double d = (double)(now - prev) / 1e6, period = 1000.0 / shown * odyssey_present_periods();
     if (d > period * 3) d = period * 3;  // (one long frame - a hitch - isn't a rate the game can't hold)
     avg_ms = avg_ms > 0 ? avg_ms + (d - avg_ms) * 0.02 : d;
     if (now < dwell_until) return;

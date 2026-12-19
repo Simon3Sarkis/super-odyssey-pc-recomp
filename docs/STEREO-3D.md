@@ -139,6 +139,22 @@ and the flights to the Wooded, Lake, Metro and Cap Kingdoms (`ODYSSEY_WARP`, an 
 flights), none faulting - nor with no window at all (`ODYSSEY_STEREO_WARMUP=0`; `=120`: as the other modes). Still
 flat: loading screens, and scenes without extra-draw preparation (on 1.4.1 the title screen among them).
 
+## Frame rate with pairs
+
+A pair is two scene draws, and a busy view is limited by the draws themselves - the game's draw code and the renderer's
+translation of it (the Sand Kingdom's town at 4K: ~3,000 draws an eye, ~450,000 a second all told on an RTX 5090 PC).
+With a pair for every frame of the chosen rate (165: 330 scene draws a second) the rate held only in light views and
+swung between 75 and 165 while walking and turning, where 2D held 165 throughout. So by default **the eyes share the
+frame rate's draws**: one loop per frame of the chosen rate, an eye each, a pair every second one - 165: 82.5 pairs a
+second, each shown for two refreshes - and never under 120 loops (60 pairs, the game's own rate). The same draws a
+second as 2D, so the rate holds wherever 2D's does. Measured, the same walk and camera turns at 4K with LeiaSR: 81 - 84
+FPS throughout, frame spacing 12.0 ms median / ~14.5 ms 99th percentile, 0 dropped (before: 75 - 161 FPS).
+Display > "3D at the full frame rate" (`stereo_full_rate`) gives a pair every frame, as before.
+
+`stereo_loops_hz` (hle/odyssey_120.c) is the loops a second; slots and leads go by the left eye's loop at that rate,
+which needn't be even. A pair's two draws always take the one camera by the lead (`camera_draw_90`), also at 120: the
+120 FPS path gave a tick's first draw the half step and left the extra draw - the right eye - at the tick.
+
 ## Cost
 
 A 3D frame is two scene draws: about twice the GPU work of a 2D frame and about twice the game's draw-loop CPU work

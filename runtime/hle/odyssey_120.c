@@ -104,8 +104,29 @@ static int native_hz_mono(void) {
 bool odyssey_stereo_pairs(void) {
     return odyssey_stereo_on() && hooks_ok && settings_game_hz() >= 60 && odyssey_native_120_enabled() && !unprepared_scene();
 }
-int odyssey_present_hz(void) { return native_hz_mono(); }
-int odyssey_native_hz(void) { return native_hz_mono() * (odyssey_stereo_pairs() ? 2 : 1); }
+// The draw loops a second with pairs. A pair is two scene draws, and the game's draw code and the renderer's
+// translation of it are what a busy view is limited by (the Sand Kingdom's town at 4K: ~3,000 draws an eye, ~450,000 a
+// second all told), so a pair costs what two 2D frames do. At the frame rate itself in pairs - 165 pairs, 330 draws -
+// the rate held only in light views and swung between 75 and 165 while walking and turning (owner, 2026-12-19: "major
+// FPS drops"), where 2D held 165 throughout. So by default the eyes share the frame rate's draws: one loop a frame of
+// the chosen rate, an eye each, a pair every second one (165: 82.5 pairs a second, each shown for two refreshes) - the
+// same draws a second as 2D - and never under 120 loops (60 pairs: the game's own rate). Display > "3D at the full
+// frame rate" (stereo_full_rate): a pair a frame, as before.
+static int stereo_loops_hz(int mono) {
+    if (g_settings.stereo_full_rate) return mono * 2;
+    return mono < 120 ? 120 : mono;
+}
+int odyssey_present_hz(void) { return native_hz_mono(); }  // (the frame rate in effect - with pairs, see the next one)
+// (vulkan/device.c: the frame brake, the adaptive frame rate) how many of the frame rate's periods one window frame
+// takes: 1, or with pairs 2 x the rate / the loops a second (165 shared: 2)
+double odyssey_present_periods(void) {
+    int mono = native_hz_mono();
+    return odyssey_stereo_pairs() && mono > 0 ? 2.0 * mono / stereo_loops_hz(mono) : 1.0;
+}
+int odyssey_native_hz(void) {
+    int mono = native_hz_mono();
+    return odyssey_stereo_pairs() ? stereo_loops_hz(mono) : mono;
+}
 
 bool odyssey_skip_extra_particle_update(void) { return enabled && extra_draw; }
 
@@ -193,7 +214,9 @@ static bool camera_draw_inner(Cpu *c, uint64_t cam, uint64_t draw_scene, uint64_
     static __thread uint64_t scene, camera, tick;
     static __thread float previous[9], older[9];
     static __thread bool half_drawn, was_continuous;
-    if (odyssey_present_hz() != 120) return camera_draw_90(c, cam, draw_scene, source, pose);  // (any rate but 120)
+    // (any rate but 120; and every pair of a stereo 3D frame: its two draws must get the one camera, by the lead -
+    // the 120 way below gives a tick's first draw the half step and leaves an extra draw - the right eye - at the tick)
+    if (stereo_pair_loop || odyssey_present_hz() != 120) return camera_draw_90(c, cam, draw_scene, source, pose);
     if (extra_draw) {
         half_drawn = draw_scene == scene && source == camera && tick == simulation_tick;
         return false;
@@ -572,9 +595,10 @@ static void framework_calc(Cpu *c) {
         if (trace) LOG("[native-120] effective cadence %llu Hz\n", (unsigned long long)hz);
         previous_hz = hz;
     }
-    // (stereo 3D: the vsync runs at twice the visual rate - two loops a frame, one per eye; slots and leads go by the
-    // visual frame. The second loop of a pair is always an extra draw; a tick comes with the first of a new frame.)
-    stereo_pair_loop = odyssey_stereo_pairs() && hz >= 120 && hz % 2 == 0;
+    // (stereo 3D: two loops a picture, one per eye; slots and leads go by the left eye's loop - its vsync, at the
+    // loops' own rate, which needn't be even: 165 loops are 82.5 pairs. The second loop of a pair is always an extra
+    // draw; a tick comes with the first of a new picture.)
+    stereo_pair_loop = odyssey_stereo_pairs() && hz >= 120;
     // The eyes alternate strictly, loop by loop: a pair is never broken by a slow loop (one that misses a vsync - a
     // GPU-bound frame - would otherwise leave a left eye without its right and the frame shows flat, every other frame
     // at 8K). A slow PC shows fewer pairs a second instead, as a 2D frame rate drops. The right eye's loop is always an
@@ -584,7 +608,7 @@ static void framework_calc(Cpu *c) {
     static uint64_t pair_vis;
     stereo_eye = stereo_pair_loop ? (last_eye == 1 ? 0 : 1) : 0;
     last_eye = stereo_pair_loop ? stereo_eye : 1;
-    uint64_t vis = stereo_pair_loop ? vsync >> 1 : vsync, vhz = stereo_pair_loop ? hz / 2 : hz;
+    uint64_t vis = vsync, vhz = hz;
     if (stereo_pair_loop && stereo_eye == 1) vis = pair_vis;
     else pair_vis = vis;
     uint64_t slot = stereo_pair_loop && stereo_eye == 1 ? last_logic_slot : gameplay_slot(vis, vhz);
@@ -625,14 +649,15 @@ static void framework_calc(Cpu *c) {
     // Any other rate (72 .. 240) the same way: this vsync's fraction of a tick less (the largest fraction - 1/2), so
     // the leads run evenly from below the last tick up to half a tick past it, a vsync's time apart (240: -1/4, 0,
     // 1/4, 1/2; 144: -5/12 .. 1/2 in twelfths; 72: -1/3 .. 1/2), the camera always half a tick behind Mario
-    if (vhz != 120 && !strict) {
-        uint64_t g = vhz, b = 60;
+    // (pairs: a picture every second loop - the fractions are steps of gcd(hz, 120) / hz, and 240 loops are 120's case)
+    if (vhz != (stereo_pair_loop ? 240u : 120u) && !strict) {
+        uint64_t g = vhz, b = stereo_pair_loop ? 120 : 60;
         while (b) { uint64_t t = g % b; g = b; b = t; }  // (gcd: the fractions are steps of g / hz)
         float past = (float)(vis * 60 / vhz - slot) + (float)(vis * 60 % vhz) / (float)vhz;
         float c0 = (float)(vhz - g) / (float)vhz - 0.5f;
         draw_lead = past - c0 > 0.5f ? 0.5f : past - c0;
     } else draw_lead = (stereo_pair_loop ? vis_extra : extra_draw) ? 0.5f : 0.0f;
-    if (stereo_pair_loop && vhz == 60) draw_lead = 0.5f;  // (the pair at the tick: 0 after the shift below, as at 60)
+    if (stereo_pair_loop && vhz == 120) draw_lead = 0.5f;  // (the pair at the tick: 0 after the shift below, as at 60)
     {
         static int got;
         // (-1/2 since 2026-11-25: every draw shows Mario and the other characters at the camera's own time, between

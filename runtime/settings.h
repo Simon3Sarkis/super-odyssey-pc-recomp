@@ -96,6 +96,7 @@ typedef struct {
     int stereo_converge_scale;  // 50..200 (%): auto - the screen plane at this share of the target's distance (under 100:
                             // Mario in front of the screen)
     int stereo_convergence; // 100..20000: manual - the distance of the screen plane in the game's units (~1 cm each)
+    bool stereo_full_rate;  // 3D pictures at the full frame rate (twice the draws); off: the frame rate's draws shared by the eyes
     bool stereo_swap_eyes;  // the left eye's picture on the right and the other way round (a display that expects it)
     int frame_gen;          // FG_*: frame generation (Windows; needs an Upscale method): a generated frame between each two
     int low_latency;        // 0 off, 1 on, 2 on + boost: NVIDIA Reflex (Streamline: sl_glue.cpp)

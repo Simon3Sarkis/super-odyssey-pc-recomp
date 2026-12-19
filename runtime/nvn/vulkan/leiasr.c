@@ -433,8 +433,8 @@ static bool pic_make(SharedPic *p, uint32_t w, uint32_t h) {
 }
 
 // (ODYSSEY_LEIASR_DUMP=<n>: at the nth weave, what Direct3D sees - the two eyes' picture and the woven one - as BMPs
-// in the working folder (the eyes a quarter of the size, the woven one whole: its pattern is per pixel): is a black
-// screen the share, the weaver or the window?)
+// in the working folder (leiasr-eyes-0..2.bmp, leiasr-woven-0..2.bmp: three weaves in a row): is a black screen the
+// share, the weaver or the window? Do both eyes carry the same lighting?)
 static void dump_tex(ID3D11Texture2D *tex, const char *path, uint32_t step) {
     D3D11_TEXTURE2D_DESC d;
     ID3D11Texture2D_GetDesc(tex, &d);
@@ -594,12 +594,15 @@ void vk_leiasr_after_present(void) {
         L.n_weaves++;
         static int dump_at = -1, dump_n;
         if (dump_at < 0) { const char *e = getenv("ODYSSEY_LEIASR_DUMP"); dump_at = e ? atoi(e) : 0; }
-        if (dump_at > 0 && ++dump_n == dump_at) {
+        if (dump_at > 0 && ++dump_n >= dump_at && dump_n < dump_at + 3) {  // (three in a row: a game frame and an in-between one)
             ID3D11Texture2D *bb = NULL;
+            char name[64];
             bool mine = p->km && IDXGIKeyedMutex_AcquireSync(p->km, 0, 100) == S_OK;
-            dump_tex(p->tex, "leiasr-eyes.bmp", 4);
+            snprintf(name, sizeof name, "leiasr-eyes-%d.bmp", dump_n - dump_at);
+            dump_tex(p->tex, name, 1);
             if (mine) IDXGIKeyedMutex_ReleaseSync(p->km, 0);
-            if (SUCCEEDED(IDXGISwapChain1_GetBuffer(L.sc, 0, &IID_ID3D11Texture2D, (void **)&bb))) { dump_tex(bb, "leiasr-woven.bmp", 1); ID3D11Texture2D_Release(bb); }
+            snprintf(name, sizeof name, "leiasr-woven-%d.bmp", dump_n - dump_at);
+            if (SUCCEEDED(IDXGISwapChain1_GetBuffer(L.sc, 0, &IID_ID3D11Texture2D, (void **)&bb))) { dump_tex(bb, name, 1); ID3D11Texture2D_Release(bb); }
         }
         child_show(true);
         IDXGISwapChain1_Present(L.sc, 0, 0);

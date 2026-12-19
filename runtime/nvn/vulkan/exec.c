@@ -8611,7 +8611,9 @@ static void dlss_probe_scene(ShaderInfo *fs, bool final) {
     if (!color || !depth || color->width != depth->width || color->height != depth->height) return;
 #ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
     // (ambient occlusion first: the upscalers' depth copy below is unaffected, their colour input comes later)
-    if (occlusion) vk_gtao_apply(color_t, depth_t, frame * 2 + g_interp_replaying);  // (an in-between frame too)
+    // (an in-between frame too; and both eyes of a stereo 3D frame: two scenes within one window frame)
+    extern int vk_stereo_eye(void);
+    if (occlusion) vk_gtao_apply(color_t, depth_t, (frame * 2 + g_interp_replaying) * 2 + (vk_stereo_eye() == 1));
     if (upscale) vk_dlss_capture_depth(depth, frame);
 #endif
     if (!enabled || frame < next_frame) return;

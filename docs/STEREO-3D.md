@@ -102,8 +102,8 @@ twice per frame, so the rate halves. Either way the budget to plan for is about 
 
 `ODYSSEY_LOG_STEREO=1` logs the convergence, eye offset and shear every 2 s and, every 600 window frames, how many were
 pairs; `ODYSSEY_LOG_LEIASR=1` the weaver's steps, per-second counts and the tracked eye positions;
-`ODYSSEY_LEIASR_DUMP=<n>` writes, at the nth weave, what Direct3D sees - `leiasr-eyes.bmp` (both eyes, a quarter of the
-size) and `leiasr-woven.bmp` (the weaver's output) - into the working folder. A window shot (`ODYSSEY_WINDOW_SHOT=<frame>`)
+`ODYSSEY_LEIASR_DUMP=<n>` writes, from the nth weave and for three in a row, what Direct3D sees - `leiasr-eyes-0..2.bmp`
+(both eyes side by side) and `leiasr-woven-0..2.bmp` (the weaver's output) - into the working folder. A window shot (`ODYSSEY_WINDOW_SHOT=<frame>`)
 shows the window as the display gets it - both halves. A matched pair of shots with and without 3D at the same frame,
 from the same save and inputs, is the picture check: the right half of the SBS shot and the 2D shot should differ only
 by the eye's offset, and Mario (the convergence target with Auto convergence at 100 %) should sit at the same column in

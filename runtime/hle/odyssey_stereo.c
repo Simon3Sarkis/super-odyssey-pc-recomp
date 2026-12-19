@@ -67,6 +67,13 @@ static float tan_half_fovx(Cpu *c, uint64_t scene) {
             uint64_t matrix = probe.x[0];
             if (matrix >= GUEST_LO && matrix < GUEST_HI - 64) {
                 float p00 = sreg_f((const float *)(uintptr_t)matrix);  // (sead::Matrix44f, row-major: the x scale)
+#ifndef __APPLE__
+                {   // (the depth's z terms, for the convergence taken from the picture: vulkan/exec.c)
+                    extern void renderer_stereo_projection(float p10, float p11);
+                    const float *pm = (const float *)(uintptr_t)matrix;
+                    renderer_stereo_projection(pm[10], pm[11]);
+                }
+#endif
                 if (p00 > 0.05f && p00 < 50.0f) {
                     if (matrix == projection + 0x4c) g_projection = projection;  // (the layout this file knows)
                     last = 1.0f / p00; last_p00 = p00; return last;
@@ -79,11 +86,25 @@ static float tan_half_fovx(Cpu *c, uint64_t scene) {
     return g_aspect_note * tanf(g_fovy_note * 0.5f);
 }
 
-// The convergence for this frame: eased toward the target's distance (auto), or the setting (manual)
+static float g_target_dist;  // (the log) the camera's own target distance
+static bool g_from_depth;    // (the log) the convergence comes from the picture's depth
+// The convergence for this frame: eased toward the target's distance (auto), or the setting (manual).
+// The picture's own depth (vulkan/exec.c stereo_depth_sample: the nearer quartile of the finished scene's depth over
+// the middle of the picture, a frame or two old) stands in where the camera's target says nothing or the wrong thing:
+//   - a camera without a target - one that looks at a point just ahead of itself, as cutscene cameras do (the
+//     Odyssey's cabin in the flight between kingdoms: 1 unit; everything in the room sat at the far parallax, flat):
+//     the screen plane at that depth;
+//   - a target well behind what fills the picture (a close-up of the Odyssey's hull in the same flight, the target
+//     nearly twice as far as the hull: it came 1.5% of the width out of the screen): the plane at that depth once it
+//     is under 0.7 of the target's distance, blended in from 0.9. In play the two agree - 0.98 to 1.15 of the target's
+//     distance in the Sand Kingdom, 1.27 to 1.55 at the Lake Kingdom's arrival - so this doesn't touch it.
+// A cut (the camera's own jump) snaps, and keeps snapping for a few frames so the depth of the new shot is taken as
+// it arrives; a change of the picture's depth alone eases.
 static float convergence_update(const float *pose, int eye) {
     static uint64_t last_ns;
-    static float last_eye[3];
-    static bool have;
+    static float last_eye[3], last_own;
+    static bool have, was_weak;
+    static int settle;
     if (!g_settings.stereo_auto_converge) {
         int d = g_settings.stereo_convergence;
         g_convergence = (float)(d < 100 ? 100 : d > 20000 ? 20000 : d);
@@ -93,19 +114,46 @@ static float convergence_update(const float *pose, int eye) {
     if (eye != 0 && have) return g_convergence;  // (the pair's second draw: the same plane)
     float dx = pose[3] - pose[0], dy = pose[4] - pose[1], dz = pose[5] - pose[2];
     float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+    g_target_dist = dist;
+    float seen = 0.0f;
+    bool fresh = false;
+#ifndef __APPLE__
+    {
+        extern float renderer_stereo_scene_depth(uint64_t *frame);
+        extern uint64_t renderer_present_count(void);
+        uint64_t at = 0;
+        seen = renderer_stereo_scene_depth(&at);
+        fresh = seen > 1.0f && at + 30 >= renderer_present_count();
+    }
+#endif
+    bool weak = dist < 200.0f;
+    float look = dist;
+    g_from_depth = false;
+    if (weak && fresh) look = seen, g_from_depth = true;
+    else if (weak && have) return g_convergence;  // (nothing to go by yet: the plane stays)
+    else if (!weak && fresh && seen < 0.9f * look) {  // (fully the picture's depth from 0.7 of the target's distance down)
+        float w = (0.9f - seen / look) / 0.2f;
+        look += (seen - look) * (w > 1.0f ? 1.0f : w);
+        g_from_depth = true;
+    }
     int sc = g_settings.stereo_converge_scale;
-    float target = dist * (float)(sc < 50 ? 50 : sc > 200 ? 200 : sc) / 100.0f;
-    if (!(target > 150.0f)) target = 150.0f;
+    float scale = (float)(sc < 50 ? 50 : sc > 200 ? 200 : sc) / 100.0f;
+    float target = look * scale;
+    float least = g_from_depth ? 40.0f : 150.0f;  // (a close-up seen in the depth is really that near)
+    if (!(target > least)) target = least;
     if (target > 50000.0f) target = 50000.0f;
     uint64_t now = plat_now_ns();
     float dt = have && now > last_ns ? (float)(now - last_ns) / 1e9f : 0.0f;
     if (dt > 0.1f) dt = 0.1f;
     float travel = 0.0f;
     for (int i = 0; i < 3; i++) { float d = pose[i] - last_eye[i]; travel += d * d; }
-    bool cut = !have || fabsf(target - g_convergence) > 0.5f * fmaxf(target, g_convergence) || travel > 400.0f * 400.0f;
-    if (cut) g_convergence = target;
+    float own = weak ? 0.0f : dist;  // (the camera's own word: its target's distance)
+    bool cut = !have || weak != was_weak || travel > 400.0f * 400.0f || (!weak && fabsf(own - last_own) > 0.5f * fmaxf(own, last_own));
+    if (cut) settle = 8;
+    if (settle > 0) settle--, g_convergence = target;
     else g_convergence += (target - g_convergence) * (1.0f - expf(-dt / 0.35f));
     memcpy(last_eye, pose, sizeof last_eye);
+    last_own = own, was_weak = weak;
     last_ns = now;
     have = true;
     return g_convergence;
@@ -207,6 +255,9 @@ void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update
     if (lg && eye == 0 && plat_now_ns() - lg_ns > 2000000000ull) {
         lg_ns = plat_now_ns();
         LOG("[stereo] convergence %.0f (%s), eye offset %.2f, shear %.5f, tan(fovx/2) %.4f, depth %.2f%%\n", conv,
-            g_settings.stereo_auto_converge ? "auto" : "manual", e, k, thx, depth * 100.0f);
+            !g_settings.stereo_auto_converge ? "manual" : g_from_depth ? "auto, from the picture's depth" : "auto", e, k, thx, depth * 100.0f);
+#ifndef __APPLE__
+        { extern float renderer_stereo_scene_depth(uint64_t *frame); LOG("[stereo]   the camera's target %.0f away, the picture's near quartile %.0f\n", g_target_dist, renderer_stereo_scene_depth(NULL)); }
+#endif
     }
 }

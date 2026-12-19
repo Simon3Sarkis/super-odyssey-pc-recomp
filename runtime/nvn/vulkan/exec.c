@@ -8567,6 +8567,90 @@ static inline void scene_depth_note(void) {
     scene_depth_color = c, scene_depth_tex = d, scene_depth_frame = renderer_present_count();
 }
 
+// Stereo 3D, auto convergence for a camera without a target (hle/odyssey_stereo.c): how far away the picture's subject
+// is, from the scene's own depth. A cutscene camera often looks at a point a unit ahead of itself (the Odyssey's cabin
+// in the flight between kingdoms): no distance to converge on. Once a window frame, 96 depth texels of the finished
+// scene - a 12 x 8 grid over the middle of the picture, lower than centred: subjects stand on something - are copied
+// to a small buffer (no wait: the copy is read when its submission is done, a frame or two later) and turned into
+// distances with the projection's z terms the game thread hands over (renderer_stereo_projection: P[10], P[11] of the
+// device matrix, as gtao.c's dist()). The nearer quartile of what isn't sky is the answer: most of the picture behind
+// the screen, the nearest things a little in front. renderer_stereo_scene_depth: it and the window frame it is from.
+#define SD_NX 12
+#define SD_NY 8
+static _Atomic uint32_t g_sd_p10, g_sd_p11, g_sd_result;
+static _Atomic uint64_t g_sd_result_frame;
+void renderer_stereo_projection(float p10, float p11) {
+    uint32_t a, b;
+    memcpy(&a, &p10, 4), memcpy(&b, &p11, 4);
+    atomic_store(&g_sd_p10, a), atomic_store(&g_sd_p11, b);
+}
+float renderer_stereo_scene_depth(uint64_t *frame) {
+    uint32_t r = atomic_load(&g_sd_result);
+    float f;
+    memcpy(&f, &r, 4);
+    if (frame) *frame = atomic_load(&g_sd_result_frame);
+    return f;
+}
+static int sd_cmp(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
+static void stereo_depth_sample(const TexBackend *depth, uint64_t frame) {
+    static struct { VkBuffer buf; VmaAllocation mem; const float *ptr; uint64_t seq, frame; bool pending; float p10, p11; } slot[3];
+    static uint64_t last_frame = ~0ull;
+    static bool failed;
+    if (failed || frame == last_frame || depth->width < 64 || depth->height < 64) return;
+    last_frame = frame;
+    uint64_t done = vk_completed_seq();
+    int free_i = -1;
+    for (int i = 0; i < 3; i++) {
+        if (slot[i].pending && slot[i].seq <= done) {  // (a finished copy: the distances)
+            float d[SD_NX * SD_NY];
+            int n = 0;
+            for (int k = 0; k < SD_NX * SD_NY; k++) {
+                float z = slot[i].ptr[k];
+                if (!(z > 0.0f && z < 0.99999f)) continue;  // (the sky, nothing drawn)
+                float v = fabsf(slot[i].p11 / (z * 2.0f - 1.0f + slot[i].p10));
+                if (isfinite(v) && v > 1.0f) d[n++] = v;
+            }
+            slot[i].pending = false;
+            if (n >= 8 && slot[i].frame >= atomic_load(&g_sd_result_frame)) {
+                qsort(d, (size_t)n, sizeof d[0], sd_cmp);
+                float q = d[n / 4];
+                uint32_t bits;
+                memcpy(&bits, &q, 4);
+                atomic_store(&g_sd_result, bits);
+                atomic_store(&g_sd_result_frame, slot[i].frame);
+            }
+        }
+        if (!slot[i].pending && free_i < 0) free_i = i;
+    }
+    if (free_i < 0) return;
+    uint32_t a = atomic_load(&g_sd_p10), b = atomic_load(&g_sd_p11);
+    float p10, p11;
+    memcpy(&p10, &a, 4), memcpy(&p11, &b, 4);
+    if (!(fabsf(p11) > 1e-6f)) return;  // (no projection yet)
+    if (!slot[free_i].buf) {
+        VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = SD_NX * SD_NY * 4, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+                                      .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
+        VmaAllocationInfo info;
+        if (vmaCreateBuffer(g_vk.vma, &bi, &ai, &slot[free_i].buf, &slot[free_i].mem, &info) != VK_SUCCESS) { failed = true; return; }
+        slot[free_i].ptr = info.pMappedData;
+    }
+    VkBufferImageCopy cp[SD_NX * SD_NY];
+    for (int y = 0; y < SD_NY; y++)
+        for (int x = 0; x < SD_NX; x++) {
+            int k = y * SD_NX + x;
+            float fx = 0.2f + 0.6f * ((float)x + 0.5f) / SD_NX, fy = 0.3f + 0.55f * ((float)y + 0.5f) / SD_NY;
+            cp[k] = (VkBufferImageCopy){.bufferOffset = (VkDeviceSize)k * 4, .imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1},
+                                        .imageOffset = {(int32_t)(fx * depth->width), (int32_t)(fy * depth->height), 0}, .imageExtent = {1, 1, 1}};
+        }
+    vk_end_pass();
+    VkCommandBuffer cb = vk_cmd();
+    vk_full_barrier(cb);
+    vkCmdCopyImageToBuffer(cb, depth->image, VK_IMAGE_LAYOUT_GENERAL, slot[free_i].buf, SD_NX * SD_NY, cp);
+    slot[free_i].seq = vk_pending_seq(), slot[free_i].frame = frame, slot[free_i].pending = true;
+    slot[free_i].p10 = p10, slot[free_i].p11 = p11;
+}
+
 // Survey the pre-HUD scene inputs without readback, jitter, or altering the frame.
 // final: a full-screen draw into an ordinary (not HDR) target - the game's last composite, which reads the scene at its
 // own size. Most places shrink the scene for the glow first (a draw into a quarter- or eighth-size HDR target: the hook
@@ -8586,9 +8670,11 @@ static void dlss_probe_scene(ShaderInfo *fs, bool final) {
     upscale = vk_temporal_enabled();
     occlusion = vk_gtao_enabled();
 #endif
-    if (!enabled && !upscale && !occlusion) return;
+    extern int vk_stereo_mode(void), vk_stereo_eye(void);
+    bool stereo = vk_stereo_mode() && vk_stereo_eye() != 1;  // (the scene's depth, for the convergence: once a pair)
+    if (!enabled && !upscale && !occlusion && !stereo) return;
     uint64_t frame = renderer_present_count();
-    if (!upscale && !occlusion && frame < next_frame) return;
+    if (!upscale && !occlusion && !stereo && frame < next_frame) return;
     NvnTexture *target = st.rt.color[0];
     if (final && (target->width < 640 || target->height < 360)) return;
     unsigned k = final ? 1 : 3;  // (the scene: 3x the glow target's size, or the composite's own)
@@ -8611,8 +8697,8 @@ static void dlss_probe_scene(ShaderInfo *fs, bool final) {
     if (!color || !depth || color->width != depth->width || color->height != depth->height) return;
 #ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
     // (ambient occlusion first: the upscalers' depth copy below is unaffected, their colour input comes later)
+    if (stereo) stereo_depth_sample(depth, frame);
     // (an in-between frame too; and both eyes of a stereo 3D frame: two scenes within one window frame)
-    extern int vk_stereo_eye(void);
     if (occlusion) vk_gtao_apply(color_t, depth_t, (frame * 2 + g_interp_replaying) * 2 + (vk_stereo_eye() == 1));
     if (upscale) vk_dlss_capture_depth(depth, frame);
 #endif

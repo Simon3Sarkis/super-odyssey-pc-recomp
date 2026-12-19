@@ -81,6 +81,24 @@ warp, loading) show flat for the moment.
     not a fault. The runtime's own log says which: `C:\ProgramData\Simulated Reality\Applications\Super Odyssey PC
     Recomp\Log` ("Weaving is needed / not needed: ...").
 
+## Scenes that aren't stages, and cameras without a target
+
+- **The flight between kingdoms and the opening** (`DemoChangeWorldScene`, `DemoScene`) hand the scene's own camera
+  straight to the view renderer - no copy to place for an eye, and the camera hook sits in `StageScene::drawMain` only -
+  so they were drawn as pairs from one camera: no depth at all. `live_eye_begin` / `live_eye_end` (hle/odyssey_120.c)
+  place that camera for the draw's eye before the scene's draw and put it back after it (`al::getLookAtCamera`, 1.4.1
+  `0x70005b3d60`). The opening is the same code path and is untested (it needs a new game).
+- **Convergence from the picture's depth.** A cutscene camera often looks at a point a unit ahead of itself (the
+  Odyssey's cabin in the flight): the target's distance says nothing, and the whole room sat at the far parallax. Or
+  its target is far behind what fills the picture (a close-up of the hull came 1.5% of the width out of the screen).
+  Once a window frame the renderer copies 96 depth texels of the finished scene (a 12 x 8 grid over the middle of the
+  picture, `stereo_depth_sample` in vulkan/exec.c; read when the copy's submission is done, no wait) and publishes the
+  nearer quartile of their distances. `convergence_update` uses it in place of a target under 200 units, and blends to
+  it when it is under 0.9 of the target's distance (fully at 0.7). In play the two agree (0.98 - 1.15 of the target's
+  distance in the Sand Kingdom, 1.27 - 1.55 at the Lake Kingdom's arrival: never engaged in 16 of 16 log lines), so play
+  is as before. Measured in the flight to the Lake Kingdom, 640-pixel eyes: the cabin - wall +3 px, Mario 0, the rack
+  in front -4 (before: everything near +10); the hull close-up -7 px settling to -1 (before -10).
+
 ## The sun's shadows: one fit for both eyes
 
 The game fits the sun's shadow map to the view's camera in every draw (`al::GraphicsSystemInfo::updateViewGpu` ->

@@ -717,11 +717,41 @@ static void stage_draw(Cpu *c) {
     original_stage_draw(c);
 }
 
+// Stereo 3D in the scenes that hand their own camera straight to the view renderer (the Odyssey's flight between
+// kingdoms: DemoChangeWorldScene; the opening: DemoScene - al::getLookAtCamera(scene, 0) goes to
+// al::ViewRenderer::drawView as it is, in both game versions): no copy of the camera to place for an eye, and no hook
+// inside. The scene's own camera is placed for this draw's eye before the draw and put back after it - its matrix and
+// its eye / target / up (sead::LookAtCamera +8 .. +0x5c). (Until 2026-12-19 these scenes were drawn twice from the one
+// camera: pairs, and no depth - "the 3D effect isn't showing up" in the flight to the Lake Kingdom.)
+static uint64_t look_at_camera;  // al::getLookAtCamera(const al::IUseCamera *, int)
+typedef struct { uint64_t cam; uint8_t was[0x54]; } LiveEye;
+static void live_eye_begin(Cpu *c, LiveEye *le) {
+    le->cam = 0;
+    if (!stereo_pair_loop || !camera_matrix_any || !look_at_camera) return;
+    uint64_t scene = c->x[0];
+    if (scene < GUEST_LO || scene >= GUEST_HI - 0x100) return;
+    Cpu probe = *c;
+    probe.x[0] = scene + 0x18;  // (the Scene's IUseCamera subobject, view zero)
+    probe.x[1] = 0;
+    guest_call(&probe, look_at_camera);
+    uint64_t cam = probe.x[0];
+    if (cam < GUEST_LO || cam >= GUEST_HI - 0x60 || (cam & 3)) return;
+    memcpy(le->was, (const void *)(uintptr_t)(cam + 8), sizeof le->was);
+    le->cam = cam;
+    odyssey_stereo_camera(c, scene, cam, camera_matrix_any, (float *)(uintptr_t)(cam + 0x38), stereo_eye);
+}
+static void live_eye_end(LiveEye *le) {
+    if (le->cam) memcpy((void *)(uintptr_t)(le->cam + 8), le->was, sizeof le->was);
+}
+
 static void flight_draw(Cpu *c) {
     static bool logged;
     prepared_scene_drew = true;
     if (enabled && extra_draw) prepare_extra_draw(c, "kingdom flight", &logged);
+    LiveEye le;
+    live_eye_begin(c, &le);
     original_flight_draw(c);
+    live_eye_end(&le);
 }
 
 static GuestFn original_title_draw;
@@ -738,7 +768,10 @@ static void demo_draw(Cpu *c) {
     // draw needs the same temporary graphics resources as stages and flights.
     prepared_scene_drew = true;
     if (enabled && extra_draw) prepare_extra_draw(c, "opening cutscene", &logged);
+    LiveEye le;
+    live_eye_begin(c, &le);
     original_demo_draw(c);
+    live_eye_end(&le);
 }
 
 static void proc_draw(Cpu *c) {
@@ -1276,6 +1309,7 @@ void odyssey_native_120_boot(void) {
     uint64_t title = loader_find_symbol("_ZNK14TitleMenuScene8drawMainEv");
     uint64_t calc = loader_find_symbol("_ZN4sead15GameFrameworkNx9procCalc_Ev");
     uint64_t controller = loader_find_symbol("_ZN4sead13ControllerMgr4calcEv");
+    look_at_camera = loader_find_symbol("_ZN2al15getLookAtCameraEPKNS_10IUseCameraEi");
     texture_allocator = loader_find_symbol("_ZN3agl3utl23DynamicTextureAllocator9sInstanceE");
     texture_calc = loader_find_symbol("_ZN3agl3utl23DynamicTextureAllocator4calcEv");
     prepare_graphics = loader_find_symbol("_ZN2al18updateGraphicsPrevEPNS_5SceneE");

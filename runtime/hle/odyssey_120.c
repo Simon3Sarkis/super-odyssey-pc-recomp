@@ -58,7 +58,10 @@ bool odyssey_native_120_enabled(void) {
     // temporary texture block (TextureDataEx::reset). Keep setup at the stock
     // cadence, then restore the requested rate after the scene's warm-up. This
     // also covers stage changes which reuse the same StageScene address.
-    if (safe_scene_load && loader_main_is_v141() && odyssey_scene_cadence_warming()) return false;
+    // (stereo 3D: only until the scene's first frames have been drawn - odyssey_scene_starting, hle/odyssey_warp.c)
+    extern bool odyssey_scene_starting(void);
+    if (safe_scene_load && loader_main_is_v141() && (odyssey_stereo_on() ? odyssey_scene_starting() : odyssey_scene_cadence_warming()))
+        return false;
     return true;
 }
 // Extra draws only in the scenes whose draw is prepared for them (the hooks below: a stage, the kingdom flight, the

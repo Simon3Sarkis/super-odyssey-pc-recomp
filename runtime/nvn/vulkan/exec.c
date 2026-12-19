@@ -14140,6 +14140,11 @@ void vk_present_draw_eyes(VkCommandBuffer cb, TexBackend *b, float vx, float vy,
         static int lg = -1, nflat;
         if (lg < 0) lg = getenv("ODYSSEY_LOG_STEREO") != NULL;
         if (paired) g_stereo_pairs++; else g_stereo_flat++;
+        static int was = -1;  // (the changes: how long a new scene stays flat)
+        if (lg && (int)paired != was) {
+            was = paired;
+            LOG("[stereo] %s from window frame %llu\n", paired ? "pairs" : "flat", (unsigned long long)renderer_present_count());
+        }
         if (lg && !paired && nflat++ < 20)
             LOG("[stereo] flat window frame %llu: eye %d, left %s %ux%u, wanted %ux%u\n", (unsigned long long)renderer_present_count(),
                 g_stereo_eye, g_stereo_left_valid ? "kept" : "not kept", g_stereo_left.width, g_stereo_left.height, w, h);

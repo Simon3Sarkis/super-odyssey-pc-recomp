@@ -81,6 +81,18 @@ warp, loading) show flat for the moment.
     not a fault. The runtime's own log says which: `C:\ProgramData\Simulated Reality\Applications\Super Odyssey PC
     Recomp\Log` ("Weaving is needed / not needed: ...").
 
+## A new scene
+
+Pairs need the frame's second draw, and on 1.4.1 extra draws are held off while a scene sets itself up (an extra draw
+before the scene's first tick faulted in `TextureDataEx::reset`). The other modes keep that hold for 120 frames after
+the scene's first tick; with 3D on it ends two frames after it (`odyssey_scene_starting`, hle/odyssey_warp.c) - two
+seconds of a flat picture after every door, pipe and load were plain to see. Measured with `ODYSSEY_LOG_STEREO=1`
+(`[stereo] pairs from / flat from window frame N`) and `ODYSSEY_LOG_STAGES=1` (`[warp] stage scene ... running at frame
+N`): pairs 3 frames after the scene's start instead of 121, over the Sand Kingdom's load, a shop, the Odyssey's cabin
+and the flights to the Wooded, Lake, Metro and Cap Kingdoms (`ODYSSEY_WARP`, an A press every 2 s to pass the
+flights), none faulting - nor with no window at all (`ODYSSEY_STEREO_WARMUP=0`; `=120`: as the other modes). Still
+flat: loading screens, and scenes without extra-draw preparation (on 1.4.1 the title screen among them).
+
 ## Cost
 
 A 3D frame is two scene draws: about twice the GPU work of a 2D frame and about twice the game's draw-loop CPU work
@@ -100,8 +112,8 @@ twice per frame, so the rate halves. Either way the budget to plan for is about 
 
 ## Testing
 
-`ODYSSEY_LOG_STEREO=1` logs the convergence, eye offset and shear every 2 s and, every 600 window frames, how many were
-pairs; `ODYSSEY_LOG_LEIASR=1` the weaver's steps, per-second counts and the tracked eye positions;
+`ODYSSEY_LOG_STEREO=1` logs the convergence, eye offset and shear every 2 s, every change between pairs and flat
+frames and, every 600 window frames, how many were pairs; `ODYSSEY_LOG_LEIASR=1` the weaver's steps, per-second counts and the tracked eye positions;
 `ODYSSEY_LEIASR_DUMP=<n>` writes, from the nth weave and for three in a row, what Direct3D sees - `leiasr-eyes-0..2.bmp`
 (both eyes side by side) and `leiasr-woven-0..2.bmp` (the weaver's output) - into the working folder. A window shot (`ODYSSEY_WINDOW_SHOT=<frame>`)
 shows the window as the display gets it - both halves. A matched pair of shots with and without 3D at the same frame,

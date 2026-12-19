@@ -1249,6 +1249,10 @@ void menu_live_status_text(char *out, size_t cap, float fps) {
 #endif
 }
 
+#ifndef __APPLE__
+extern "C" bool vk_leiasr_available(void);      // (nvn/vulkan/leiasr.c: the LeiaSR runtime is installed)
+extern "C" const char *vk_leiasr_status(void);  // (why the LeiaSR mode fell back to the flat picture, or "")
+#endif
 static void tab_display(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##video", scale);
@@ -1437,6 +1441,50 @@ static void tab_display(void) {
     opt_toggle("Dynamic resolution", &g_settings.game_dynres, false,
                "On: as on the Switch - the game lowers its resolution when frames take long. Off: always its full "
                "resolution (sharper; needs a fast enough GPU or a higher power limit). Applies at the next start.");
+#endif
+#ifndef __APPLE__
+    // Stereoscopic 3D (runtime/hle/odyssey_stereo.c: the scene drawn twice a frame from two cameras; nvn/vulkan/exec.c
+    // the two pictures in the window; nvn/vulkan/leiasr.c the Leia SR weaver)
+    opt_section("3D display");
+    {
+        static const char *modes[] = {"Off", "Side by side", "Over / under", "LeiaSR (SpatialLabs, Odyssey 3D)"};
+        bool avail[STEREO_COUNT] = {true, true, true, vk_leiasr_available()};
+        std::string d = tr("Stereoscopic 3D: the scene is drawn twice a frame, once from each eye - a true second camera, so "
+                           "shadows, lighting, fog and the depth of every effect are right in both eyes; the HUD sits at the "
+                           "screen's depth. About twice the GPU work of 2D. Side by side / Over / under: each eye's picture in "
+                           "half the window, for 3D TVs, projectors and viewers that take those formats (choose the matching "
+                           "input on the display). LeiaSR: woven for an Acer SpatialLabs or Samsung Odyssey 3D screen by its own "
+                           "runtime's eye tracking (its software must be running; borderless or windowed mode). Temporal "
+                           "upscalers (DLSS / FSR / XeSS) are off while 3D is on. Changes at once.");
+        const char *st = vk_leiasr_status();
+        if (g_settings.stereo_mode == STEREO_LEIASR && st && *st) d += std::string("\n\n") + tr("LeiaSR: ") + st;
+        else if (!avail[STEREO_LEIASR]) d += std::string("\n\n") + tr("LeiaSR needs the SpatialLabs or Samsung Odyssey 3D software installed.");
+        opt_choice_avail("3D display", &g_settings.stereo_mode, modes, STEREO_COUNT, STEREO_OFF, d.c_str(), avail);
+    }
+    if (!g_settings.stereo_mode) opt_disable_next();
+    opt_slider("3D depth", &g_settings.stereo_depth, 0.1f, 6.0f, 0.1f, 1.5f, "%.1f%%",
+               "How far apart the two eyes' pictures are: the parallax of the far distance, as a share of the picture's "
+               "width. 1.5% suits a monitor at arm's length; a TV across the room takes 2-3%. Too much strains the eyes: "
+               "the far distance should never be wider apart than your own eyes (6.5 cm) on the screen.");
+    if (!g_settings.stereo_mode) opt_disable_next();
+    opt_toggle("Auto convergence", &g_settings.stereo_auto_converge, true,
+               "On: the screen plane follows what the camera looks at - Mario in play, whatever a cutscene frames - eased "
+               "over a third of a second, snapping at a camera cut, so the depth stays comfortable through camera moves and "
+               "cutscenes. Off: a fixed distance (Screen distance below).");
+    if (!g_settings.stereo_mode || !g_settings.stereo_auto_converge) opt_disable_next();
+    opt_int_slider("Screen depth", &g_settings.stereo_converge_scale, 50, 200, 5, 100, "%d%%",
+                   "With Auto convergence: where the screen plane sits, as a share of the camera target's distance. 100%: "
+                   "Mario at the screen. Under 100%: Mario and the ground near him stand out in front of the screen. Over "
+                   "100%: everything sits behind it (the most comfortable for long sessions).");
+    if (!g_settings.stereo_mode || g_settings.stereo_auto_converge) opt_disable_next();
+    opt_int_slider("Screen distance", &g_settings.stereo_convergence, 100, 20000, 50, 1000, "%d",
+                   "Without Auto convergence: the distance of the screen plane in the game's units (Mario is about 160 tall; "
+                   "the camera usually follows him from 800-1500 away). Nearer things stand out of the screen, farther ones "
+                   "sit behind it.");
+    if (!g_settings.stereo_mode) opt_disable_next();
+    opt_toggle("Swap eyes", &g_settings.stereo_swap_eyes, false,
+               "The left eye's picture on the right and the other way round, for a display or viewer that expects them "
+               "that way. If the 3D looks inside out (far things in front), turn this on.");
 #endif
 #ifndef __APPLE__
     // HDR (nvn/vulkan/device.c: an HDR10 window; maxwell/translate.c comp_main: the game's highlights kept above its

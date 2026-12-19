@@ -20,6 +20,7 @@
 
 #include "../hle.h"
 #include "../settings.h"
+#include "../odyssey_stereo.h"
 
 static volatile float g_want = 1.0f;  // (render thread) the window's aspect / 16:9 when the image fills it, else 1
 static float g_wide = 1.0f;           // (game thread) the shape in effect
@@ -103,6 +104,12 @@ float odyssey_wide_camera(void) {
             float f = 2.0f * atanf(tanf(*fovy * 0.5f) / k);
             *fovy = f < 3.0f ? f : 3.0f;
         }
+    }
+    if ((c = kernel_current_cpu())) {  // (stereo 3D: the projection's values, s2 the field of view, s3 x k the aspect)
+        float fovy, aspect;
+        memcpy(&fovy, &c->v[2], 4);
+        memcpy(&aspect, &c->v[3], 4);
+        odyssey_stereo_projection_note(fovy, aspect * k);
     }
     return k;
 }

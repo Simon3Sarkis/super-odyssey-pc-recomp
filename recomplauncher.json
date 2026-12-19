@@ -99,6 +99,17 @@
       "defaults": { "console_mode": "docked" }
     },
     {
+      "id": "stereo", "label": "3D display", "group": "Display",
+      "help": "Stereoscopic 3D: the game drawn from two cameras, about twice the GPU work. Side by side / Over-under for 3D TVs and projectors; LeiaSR for Acer SpatialLabs and Samsung Odyssey 3D screens (their software must be running).",
+      "choices": [
+        { "label": "Off", "set": { "stereo_mode": "off" } },
+        { "label": "Side by side", "set": { "stereo_mode": "sbs" } },
+        { "label": "Over-under", "set": { "stereo_mode": "ou" } },
+        { "label": "LeiaSR (SpatialLabs, Odyssey 3D)", "set": { "stereo_mode": "leiasr" } }
+      ],
+      "defaults": { "stereo_mode": "off" }
+    },
+    {
       "id": "resolution", "label": "Internal resolution", "group": "Graphics",
       "help": "How many pixels the game draws. 100% is your screen's resolution; lower it on a slow graphics card.",
       "choices": [

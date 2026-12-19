@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { RQ_EXEC = 1, RQ_FENCE, RQ_FRAME, RQ_PRESENT, RQ_DLSS_CAMERA, RQ_ODYSSEY_POSE, RQ_CPU_TEXEL, RQ_PAINT_WRITE, RQ_EXTRA_FRAME, RQ_TEX_DESTROY };
+enum { RQ_EXEC = 1, RQ_FENCE, RQ_FRAME, RQ_PRESENT, RQ_DLSS_CAMERA, RQ_ODYSSEY_POSE, RQ_CPU_TEXEL, RQ_PAINT_WRITE, RQ_EXTRA_FRAME, RQ_TEX_DESTROY, RQ_STEREO_EYE };
 typedef struct { uint64_t addr, size; int heap; } RqPaintWrite;  // (heap: malloc'd by the sender, freed once run)
 typedef struct {
     uint64_t addr;

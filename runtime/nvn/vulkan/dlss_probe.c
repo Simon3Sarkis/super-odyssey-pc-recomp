@@ -61,6 +61,9 @@ bool vk_dlss_available(void) { return !forced_off && atomic_load_explicit(&avail
 
 bool vk_temporal_enabled(void) {
     if (g_settings.temporal_off) return false;  // (the menu's Upscale method: Off - the default)
+    // (stereo 3D: the two eyes' pictures alternate frame by frame - a temporal upscaler's history would mix them. Off
+    // while a 3D mode is on; the plain upscaler and anti-aliasing stay.)
+    if (g_settings.stereo_mode > STEREO_OFF && g_settings.stereo_mode < STEREO_COUNT) return false;
     if (g_settings.temporal_backend == TEMPORAL_FSR3)
         return g_settings.fsr3_mode != DLSS_OFF && vk_fsr3_available();
     if (g_settings.temporal_backend == TEMPORAL_FSR4)

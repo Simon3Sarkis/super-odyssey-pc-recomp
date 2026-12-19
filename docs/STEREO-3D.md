@@ -1,0 +1,98 @@
+# Stereoscopic 3D
+
+[Back to the README](../README.md)
+
+Super Odyssey PC Recomp can show the game in stereoscopic 3D: **Display > 3D display** in the menu (F1, or the
+configuration page before the game), or **3D display** under Display in RecompLauncher's settings. The scene is drawn
+twice every frame, once from each eye, by the game's own renderer - a real second camera, not a picture pushed around
+by its depth buffer - and the two pictures are shown in the format the display takes.
+
+## Output formats
+
+| Mode | What the window shows | For |
+|---|---|---|
+| **Side by side** | the left eye's picture squeezed into the left half, the right eye's into the right half | 3D TVs and projectors (choose their *side by side* input), head-mounted viewers that take SBS |
+| **Over / under** | the left eye's picture in the top half, the right eye's in the bottom half | 3D TVs and projectors with a *top and bottom* input |
+| **LeiaSR (SpatialLabs, Odyssey 3D)** | the game's own window stays flat; the 3D picture is woven for the lenticular screen by the display's runtime and laid over it | Acer SpatialLabs screens and laptops, Samsung Odyssey 3D monitors (Windows; their software - SpatialLabs Experience Center / Odyssey 3D Hub - must be running). Use borderless or windowed mode. |
+
+With a format the display doesn't take you see two pictures; nothing else changes.
+
+## Settings
+
+- **3D depth** (0.1 - 6 %, default 1.5): how far apart the two eyes' pictures are, as the parallax of the far distance in
+  percent of the picture's width. 1.5 % suits a monitor at arm's length; a TV across the room takes 2-3 %. Keep the far
+  distance under your own eyes' separation on the screen (6.5 cm), or it strains.
+- **Auto convergence** (on by default): the screen plane - the depth at which things sit exactly on the screen - follows
+  what the camera looks at: Mario in play, whatever a cutscene's camera frames. It eases over about a third of a second
+  through zooms and dollies and snaps at once at a camera cut, so the depth doesn't slide after a cut or jerk during a
+  camera move. **Screen depth** (50 - 200 %) places the plane at that share of the target's distance: 100 % puts Mario
+  on the screen, less brings him and the ground near him out in front of it, more sits everything behind it (the most
+  restful for long sessions).
+- **Screen distance**: with Auto convergence off, a fixed distance in the game's units (Mario is about 160 tall; the
+  camera usually follows him from 800-1500 away).
+- **Swap eyes**: for a display that expects the eyes the other way round. If far things look nearer than near things,
+  turn it on.
+
+While a 3D mode is on the temporal upscalers (DLSS, FSR 2/3/4, XeSS) are off - their history would mix the two eyes'
+pictures - and the plain upscaler, FSR 1 and SMAA / FXAA anti-aliasing stay. Frame rates above 60 work in 3D as in 2D
+(each visual frame is a pair of draws). The 30 / 40 / 45 FPS caps and scenes without extra-draw preparation (the painting
+warp, loading) show flat for the moment.
+
+## How it works
+
+- **Two cameras from the game's own camera.** At the point where `StageScene::drawMain` makes its private copy of the
+  camera for the frame (the hook the 120 FPS mode uses too, `runtime/hle/odyssey_120.c odyssey_camera_draw`), each
+  draw's eye and target are moved half the eyes' separation along the camera's right vector and the view matrix is made
+  again by the game's `sead::LookAtCamera`. The convergence is an asymmetric frustum, applied as a shear of the view
+  matrix's x row by its z row (x' = x + k z): the point at the convergence distance lands on the same screen column in
+  both eyes, the far distance a fixed parallax apart. Everything the game derives from its camera - frustum culling,
+  the deferred lighting's position reconstruction, fog, the sun's shadow cascades, screen-space effects, the lens flare's
+  occlusion test - uses the same matrix, so each eye is self-consistent. (`runtime/hle/odyssey_stereo.c`)
+- **Shadows and lighting stay right.** The shadow maps are drawn from the light's camera, which the hook never touches,
+  and are looked up from world positions the shaders reconstruct through the eye's own matrices. The classic artefacts of
+  a driver-level stereo (shadows and lighting at half the depth, screen-space effects at the wrong eye) don't arise
+  because no shader is modified: the game computes the second view itself. The HUD and the game's menus are drawn by
+  their own orthographic projections and sit at the screen's depth.
+- **Two draws a frame.** The draw loop runs twice per game frame, the second as an *extra draw* like the 120 FPS mode's
+  (no gameplay tick, the game's temporary texture allocator reset, controller input not consumed), with the VI vsync at
+  twice the visual rate. The renderer is told which eye each draw is for; the left eye's present keeps its finished
+  picture (post-processed, with the HUD layer) and the right eye's present draws both into the window
+  (`runtime/nvn/vulkan/exec.c vk_present_draw_eyes`). The eyes alternate strictly draw by draw, so a slow frame lowers
+  the rate but never breaks a pair. Frame counts, pacing, screenshots and scripted inputs go by visual frames. In the
+  side by side and over / under modes the settings menu and the overlays are drawn into both halves, squeezed, so they
+  read on the 3D display (the live picture through the menu's hole is each half's own eye).
+- **LeiaSR.** The Leia SR runtime weaves for Direct3D and OpenGL, not Vulkan, so `runtime/nvn/vulkan/leiasr.c` makes a
+  Direct3D 11 device on the same adapter, a texture shared between the two APIs (`VK_KHR_external_memory_win32`) into
+  which the Vulkan side composes both eyes side by side at full size, and the runtime's `PredictingDX11Weaver` (with its
+  eye tracking) renders the woven picture into a DXGI swapchain on a child window laid over the game's. The runtime is
+  loaded from where the SpatialLabs / Odyssey 3D software installs it (`C:\Program Files\LeiaSR\Platform\bin`,
+  `C:\Program Files\Acer\SpatialLabs\Platform\bin`; `ODYSSEY_LEIASR_DIR` for another place), its C++ members by their
+  decorated names, its exceptions caught: without the SR service or an SR display the mode shows the flat picture and the
+  menu says why. The child window hides while the menu is open. The picture composed in one frame is woven in the next
+  (one frame of latency on the 3D display), so neither API waits on the other.
+
+## Cost
+
+A 3D frame is two scene draws: about twice the GPU work of a 2D frame and about twice the game's draw-loop CPU work
+(the gameplay tick itself runs once). Measured on 2026-12-18 (RTX 5090, game 1.4.1, the Sand Kingdom's town from the
+scripted run below, a hidden 3840 x 2160 window, the same settings but the 3D mode):
+
+| | 2D | Side by side |
+|---|---|---|
+| 1280 x 720 internal, VSync, 60 FPS | 60 FPS, ~2,050 draw calls a frame | 60 FPS, ~4,100 draw calls a frame (two draws) |
+| 1280 x 720 internal, Match display (165 Hz), VSync | 60 FPS (the display's pacing) | 124-128 pairs a second (~250 draws a second: the CPU's limit here) |
+| 8K internal (4x), VSync off, 120 FPS setting | 100-103 FPS, 9.6 ms of GPU work a frame (`ODYSSEY_GPUPROF_AT`) | 66-70 FPS shown, 14.1 ms of GPU work a visual frame (both eyes) |
+
+So where the GPU is the limit a 3D frame costs 1.5x a 2D frame's GPU time here (the second eye's draw finds the
+first's data in the GPU's caches, and the game's own per-frame work that isn't a view - particle updates, the compute
+passes - runs once), and the frame rate shown falls accordingly; where the CPU is the limit the game's draw loop runs
+twice per frame, so the rate halves. Either way the budget to plan for is about twice a 2D frame's.
+
+## Testing
+
+`ODYSSEY_LOG_STEREO=1` logs the convergence, eye offset and shear every 2 s and, every 600 window frames, how many were
+pairs; `ODYSSEY_LOG_LEIASR=1` the weaver's steps and per-second counts. A window shot (`ODYSSEY_WINDOW_SHOT=<frame>`)
+shows the window as the display gets it - both halves. A matched pair of shots with and without 3D at the same frame,
+from the same save and inputs, is the picture check: the right half of the SBS shot and the 2D shot should differ only
+by the eye's offset, and Mario (the convergence target with Auto convergence at 100 %) should sit at the same column in
+both halves.

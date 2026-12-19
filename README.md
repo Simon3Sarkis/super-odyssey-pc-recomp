@@ -45,6 +45,9 @@ and NVN graphics are reimplemented on Vulkan.
   (beta), Reflex; HUD at full resolution after upscaling; FXAA / SMAA; 2x / 4x shadows, shadow quality and distance;
   texture detail and 16x AF; bloom, motion blur, smooth gradients, ambient occlusion, native HDR with grading, field of
   view, sharper HUD, Snapshot Mode at full rate / Clean Snapshot Mode, Docked / Handheld mode, dynamic resolution.
+- **Stereoscopic 3D** (Display, off by default): the scene drawn from two cameras every frame, side by side or over /
+  under for 3D TVs and projectors, or woven for Acer SpatialLabs and Samsung Odyssey 3D screens through their LeiaSR
+  runtime (Windows), with auto convergence ([docs/STEREO-3D.md](docs/STEREO-3D.md)).
 - **Weak-PC ready**: shaders prepared before first play and re-prepared automatically after updates; an unseen effect
   builds once and is kept. First start on integrated graphics or a discrete card with <=2.5 GB VRAM picks the **low-end
   preset** (50% internal resolution, dynamic resolution, gradients off) and Low memory under 12 GB RAM. The menu has

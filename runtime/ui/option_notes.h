@@ -21,6 +21,7 @@ static const OptionNote k_option_notes[] = {
      "Full width shows the whole picture; Cropped sides (the default) keeps the 16:9 view's height."},
     {"HUD position (wide)", "Where the coin counters and other HUD go on a picture wider than 16:9.", "Edges when Aspect ratio is Fill on a wide screen (the Steam Deck's default); otherwise it changes nothing."},
     {"Field of view", "How wide the camera's view is (100% matches the Switch).", "100% (the default), or 110-120% on ultrawide monitors."},
+    {"Tutorial videos", "The game's tutorial videos in the lower-right corner, such as a new move when it first appears.", "On (the default). Off hides the video; the game's tutorial text and button prompts stay."},
     {"Snapshot Mode camera speed", "How fast the camera turns while you take a picture.", "100% (the default). 30-50% to line up pictures."},
     {"Console mode", "Whether the game thinks the Switch is docked to a TV or held in the hands.",
      "Docked for the best picture (the default). Handheld for longer battery life on a handheld PC."},
@@ -110,7 +111,9 @@ static const OptionNote k_option_notes[] = {
     {"Preload area shaders (more RAM)", "Prepares all of an area's shaders as soon as it loads.",
      "Off (the default): it uses a lot of memory."},
     // ---- Audio
-    {"Volume", "The game's volume.", "100% (the default)."},
+    {"Master volume", "The volume of the whole game.", "100% (the default)."},
+    {"Music", "The game's music: the title screen and the radio, too.", "100% (the default)."},
+    {"Sound effects & voices", "Footsteps, menu sounds, hits and characters' voices.", "100% (the default)."},
     {"Audio output", "Stereo or 5.1 surround sound.", "What your sound device has (the default)."},
     {"Reverb", "The echo in caves and big rooms, as on the Switch.", "On (the default)."},
     {"Movie audio", "Sound in the game's videos.", "On (the default)."},

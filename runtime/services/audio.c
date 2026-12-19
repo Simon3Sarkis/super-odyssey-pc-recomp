@@ -904,9 +904,18 @@ static void render_frame(Renderer *r, float *stereo, int nch) {
             apply_effects(r, (int32_t)m, s);
             Mix *t = find_mix(r, s->dest);
             if (!t || t == s) continue;
+            // The game's own buses (menu > Sound): mix 3 is the music, and the sound effects and voices go through
+            // mix 1 -> mix 2 (seen in [audren] mix: mix 1 dest 2, mix 2 and mix 3 dest 0 on 1.0.0 and 1.4.1). Apply
+            // each slider once, on the edge from a top-level submix into the final mix 0: scaling both mix 1 and
+            // mix 2 would square the Sound effects & voices slider for everything routed through mix 1 (50% -> 25%).
+            float mix_gain = 1.0f;
+            if (depth[m] == 1) {
+                if (m == 3) mix_gain = g_settings.volume_music / 100.0f;
+                else if (m == 1 || m == 2) mix_gain = g_settings.volume_sfx / 100.0f;
+            }
             for (uint32_t i = 0; i < s->bufs; i++)
                 for (uint32_t j = 0; j < t->bufs; j++) {
-                    float g = s->volume * s->vol[i * MIXBUF_MAX + j];
+                    float g = s->volume * s->vol[i * MIXBUF_MAX + j] * mix_gain;
                     if (g == 0) continue;
                     float *src = s->buf + i * N, *o = t->buf + j * N;
                     for (uint32_t k = 0; k < N; k++) o[k] += src[k] * g;

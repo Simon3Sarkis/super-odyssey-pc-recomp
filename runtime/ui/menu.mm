@@ -1419,6 +1419,9 @@ static void tab_display(void) {
     opt_toggle("Clean Snapshot Mode", &g_settings.snapshot_clean, false,
                "Hides Snapshot Mode's white frame and its button guide, for screenshots without any HUD. Its controls "
                "(filters, zoom, tilt) still work. Changes at once.");
+    opt_toggle("Tutorial videos", &g_settings.tutorial_videos, true,
+               "The game's tutorial videos in the lower-right corner, such as a new move when it first appears. Off: "
+               "they are not drawn; the game's tutorial text and button prompts stay. Changes at once.");
     opt_int_slider("Snapshot Mode camera speed", &g_settings.snapshot_camera, 10, 200, 5, 100, "%d%%",
                    "How fast the right stick and the mouse turn the camera in Snapshot Mode, on top of their own speeds: "
                    "the game's camera sensitivity doesn't count there. Lower to line up a picture. Changes at once.");
@@ -2206,9 +2209,13 @@ static void tab_audio(void) {
     opt_begin("##audio", ImGui::GetFontSize() / 34);
     opt_section("Sound");
     float pct = roundf(g_settings.volume * 100);
-    if (opt_slider("Volume", &pct, 0, 200, 5, 100, "%g%%",
-                   "The game's volume. 100% is the game's own level; above it, louder."))
+    if (opt_slider("Master volume", &pct, 0, 200, 5, 100, "%g%%",
+                   "The volume of the whole game. Music and sound effects are set on top of it."))
         g_settings.volume = pct / 100.0f;
+    opt_int_slider("Music", &g_settings.volume_music, 0, 200, 5, 100, "%d%%",
+                   "The game's music, the title screen and the radio, on top of the master volume.");
+    opt_int_slider("Sound effects & voices", &g_settings.volume_sfx, 0, 200, 5, 100, "%d%%",
+                   "Footsteps, menu sounds, hits and characters' voices, on top of the master volume.");
     {
         // (until one is picked: what the sound device has - 5.1 with 6 or more channels)
         static const int av[] = {AUDIO_OUT_STEREO, AUDIO_OUT_SURROUND};

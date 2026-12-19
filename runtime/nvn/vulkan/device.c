@@ -215,6 +215,9 @@ static int gpu_score(uint32_t i, const VkPhysicalDeviceProperties *p) {
     const char *env = getenv("ODYSSEY_GPU");
     if (env && *env) { if (atoi(env) == (int)i) return 100; }
     else if (g_settings.gpu[0] && !strcmp(g_settings.gpu, p->deviceName)) return 100;
+    // (a software renderer - llvmpipe, a CPU device - only when there is nothing else: its Vulkan 1.4 put it before an
+    // older laptop's NVIDIA card with 1.2 on Linux, #326)
+    if (p->deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) return 0;
     int base = p->deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p->deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
     return base + (p->apiVersion >= VK_API_VERSION_1_3 ? 3 : 0);
 }
@@ -511,6 +514,21 @@ static bool legacy_renderpass_wanted(uint32_t vendor, uint32_t api_version, uint
     (void)driver;
 #endif
     return false;
+}
+
+// A saved VkPipelineCache starts with VkPipelineCacheHeaderVersionOne (vendor, device and the pipeline cache UUID, which
+// the driver also varies by driver version). Vulkan says a driver ignores one made for another GPU, but NVIDIA's old
+// 470 driver crashed in vkCreateGraphicsPipelines after loading a cache file made by llvmpipe (a software renderer on
+// the same Linux PC, #326). Only hand a driver a cache that names its own GPU and driver.
+static bool pcache_compatible(const void *data, size_t sz) {
+    if (!data || sz < 32) return false;
+    const uint8_t *b = data;
+    uint32_t header_size, header_version, vendor, device;
+    memcpy(&header_size, b, 4), memcpy(&header_version, b + 4, 4);
+    memcpy(&vendor, b + 8, 4), memcpy(&device, b + 12, 4);
+    if (header_size < 32 || header_size > sz || header_version != VK_PIPELINE_CACHE_HEADER_VERSION_ONE) return false;
+    return vendor == g_vk.props.vendorID && device == g_vk.props.deviceID &&
+           !memcmp(b + 16, g_vk.props.pipelineCacheUUID, VK_UUID_SIZE);
 }
 
 static void create_device(void) {
@@ -1018,6 +1036,11 @@ static void create_device(void) {
         data = malloc(sz);
         if (fread(data, 1, sz, fp) != sz) sz = 0;
         fclose(fp);
+        if (sz && !pcache_compatible(data, sz)) {
+            static int nlog;
+            if (nlog++ < 2) LOG("[vk] saved pipeline cache is for another GPU or driver: ignored\n");
+            free(data), data = NULL, sz = 0;
+        }
     }
     VkPipelineCacheCreateInfo pc = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = sz,
                                     .pInitialData = data};
@@ -1042,6 +1065,11 @@ void vk_pcache_load_headless(void) {
     void *data = sz ? malloc(sz) : NULL;
     bool ok = data && fread(data, 1, sz, fp) == sz;
     fclose(fp);
+    if (ok && !pcache_compatible(data, sz)) {
+        static int nlog;
+        if (nlog++ < 2) LOG("[vk] saved pipeline cache is for another GPU or driver: ignored\n");
+        ok = false;
+    }
     VkPipelineCacheCreateInfo pc = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = sz, .pInitialData = data};
     VkPipelineCache tmp;
     if (ok && vkCreatePipelineCache(g_vk.dev, &pc, NULL, &tmp) == VK_SUCCESS) {

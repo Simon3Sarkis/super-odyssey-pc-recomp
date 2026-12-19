@@ -123,6 +123,15 @@ Compiles the game's shader archives and pipeline states recorded during play at 
 Sound ||| 사운드
 Volume ||| 볼륨
 The game's volume. 100% is the game's own level; above it, louder. ||| 게임의 볼륨입니다. 100%가 게임 자체의 음량이며, 그보다 높으면 더 커집니다.
+Master volume ||| 전체 볼륨
+Music ||| 음악
+Sound effects & voices ||| 효과음과 음성
+The volume of the whole game. Music and sound effects are set on top of it. ||| 게임 전체의 볼륨입니다. 음악과 효과음은 이 값에 더해 조절됩니다.
+The game's music, the title screen and the radio, on top of the master volume. ||| 게임의 음악(타이틀 화면과 라디오 포함)입니다. 전체 볼륨에 더해 조절됩니다.
+Footsteps, menu sounds, hits and characters' voices, on top of the master volume. ||| 발소리, 메뉴 소리, 타격음과 캐릭터 음성입니다. 전체 볼륨에 더해 조절됩니다.
+The volume of the whole game. ||| 게임 전체의 볼륨입니다.
+The game's music: the title screen and the radio, too. ||| 게임의 음악입니다. 타이틀 화면과 라디오도 포함합니다.
+Footsteps, menu sounds, hits and characters' voices. ||| 발소리, 메뉴 소리, 타격음과 캐릭터 음성입니다.
 Reverb ||| 잔향
 The game's echo effect in caves and big rooms. ||| 동굴이나 큰 방에서 나는 게임의 메아리 효과입니다.
 Movie audio ||| 영상 소리
@@ -764,6 +773,10 @@ Off (the default). On if the light page is too bright for you. ||| 끔(기본값
 Extended memory ||| 확장 메모리
 For HD texture packs. On: the game gets up to 8 GB of memory instead of the Switch's 3.25 GB (6 GB on a PC with less than 12 GB of RAM), and its models and textures get most of it - with or without the pack's own memory patch. Without it, a big pack stops the game with a memory error. Off (the default): as on the Switch. Applies at the next start. ||| HD 텍스처 팩용입니다. 켜기: 게임이 Switch의 3.25GB 대신 최대 8GB의 메모리를 받으며(RAM이 12GB 미만인 PC에서는 6GB), 팩에 메모리 패치가 있든 없든 모델과 텍스처가 그 대부분을 사용합니다. 이 설정이 없으면 큰 팩은 메모리 오류로 게임을 멈춥니다. 끄기(기본값): Switch와 같습니다. 다음 시작부터 적용됩니다.
 Lets the game use up to 8 GB of memory instead of the Switch's 3.25 GB (applies at the next start). ||| 게임이 Switch의 3.25GB 대신 최대 8GB의 메모리를 쓸 수 있게 합니다(다음 시작부터 적용).
+Tutorial videos ||| 튜토리얼 영상
+The game's tutorial videos in the lower-right corner, such as a new move when it first appears. Off: they are not drawn; the game's tutorial text and button prompts stay. Changes at once. ||| 오른쪽 아래에 나오는 게임의 튜토리얼 영상입니다(새 동작이 처음 나올 때 등). 끄기: 그리지 않으며, 게임의 튜토리얼 문구와 버튼 안내는 그대로 유지됩니다. 바로 적용됩니다.
+The game's tutorial videos in the lower-right corner, such as a new move when it first appears. ||| 오른쪽 아래에 나오는 게임의 튜토리얼 영상입니다(새 동작이 처음 나올 때 등).
+On (the default). Off hides the video; the game's tutorial text and button prompts stay. ||| 켜기(기본값). 끄면 영상이 숨겨지고 게임의 튜토리얼 문구와 버튼 안내는 남습니다.
 Snapshot Mode camera speed ||| 스냅샷 모드 카메라 속도
 How fast the right stick and the mouse turn the camera in Snapshot Mode, on top of their own speeds: the game's camera sensitivity doesn't count there. Lower to line up a picture. Changes at once. ||| 스냅샷 모드에서 오른쪽 스틱과 마우스가 카메라를 돌리는 속도입니다. 각각의 속도에 더해 적용되며, 게임의 카메라 감도는 이 모드에 영향을 주지 않습니다. 구도를 맞추려면 낮추세요. 바로 적용됩니다.
 How fast the camera turns while you take a picture. ||| 사진을 찍을 때 카메라가 도는 속도입니다.

@@ -261,6 +261,18 @@ static uint32_t *cache_load(uint64_t h, size_t *nwords) {
     uint32_t *d = pack_load(h, nwords);
     if (!d) d = legacy_load(h, nwords);
     if (!d) d = pack_load(h, nwords);  // (moved into the pack meanwhile: vk_shader_cache_migrate stores, then deletes)
+    // SPIR-V made for Vulkan 1.3 (version 1.6) on a card without 1.3: not used, made again for 1.2 (1.5). The key is the
+    // GLSL's alone, so a start on another card of the same PC - llvmpipe's Vulkan 1.4 - left 1.6 modules that NVIDIA's
+    // 470 driver crashed on in vkCreateGraphicsPipelines (signal 11 at 0x10, #326). The module made again goes to the end
+    // of the pack under the same key: from the next start on it is the one found.
+    if (d && !g_vk.vk13 && d[1] > 0x00010500u) {
+        static _Atomic int nlog;
+        if (atomic_fetch_add(&nlog, 1) == 0)
+            LOG("[shader] saved SPIR-V %u.%u made for Vulkan 1.3 (another card of this PC): made again for this card's Vulkan 1.2\n",
+                (unsigned)(d[1] >> 16 & 0xff), (unsigned)(d[1] >> 8 & 0xff));
+        free(d);
+        d = NULL;
+    }
     return d;
 }
 
@@ -581,6 +593,12 @@ uint32_t *vk_glsl_to_spirv(const char *src, int stage, const char *name, size_t 
 __thread uint64_t vk_spirv_last_key;
 uint32_t *vk_spirv_by_key(uint64_t key, size_t *nwords) { return cache_load(key, nwords); }
 bool vk_spirv_has_key(uint64_t key) {
+    if (!g_vk.vk13) {  // (a Vulkan 1.2 card: only a module it can take counts - see cache_load)
+        size_t n;
+        uint32_t *d = cache_load(key, &n);
+        free(d);
+        return d != NULL;
+    }
     if (pk_lookup(key).key) return true;
     char path[64];
     snprintf(path, sizeof path, "cache/spirv/%016llx.spv", (unsigned long long)key);

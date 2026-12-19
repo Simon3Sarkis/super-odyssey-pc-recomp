@@ -123,6 +123,15 @@ Compiles the game's shader archives and pipeline states recorded during play at 
 Sound ||| Som
 Volume ||| Volume
 The game's volume. 100% is the game's own level; above it, louder. ||| O volume do jogo. 100% é o nível do próprio jogo; acima disso, mais alto.
+Master volume ||| Volume geral
+Music ||| Música
+Sound effects & voices ||| Efeitos sonoros e vozes
+The volume of the whole game. Music and sound effects are set on top of it. ||| O volume de todo o jogo. A música e os efeitos sonoros são ajustados sobre ele.
+The game's music, the title screen and the radio, on top of the master volume. ||| A música do jogo, da tela-título e do rádio, ajustada sobre o volume geral.
+Footsteps, menu sounds, hits and characters' voices, on top of the master volume. ||| Passos, sons de menu, impactos e vozes dos personagens, ajustados sobre o volume geral.
+The volume of the whole game. ||| O volume de todo o jogo.
+The game's music: the title screen and the radio, too. ||| A música do jogo: a tela-título e o rádio também.
+Footsteps, menu sounds, hits and characters' voices. ||| Passos, sons de menu, impactos e vozes dos personagens.
 Reverb ||| Reverberação
 The game's echo effect in caves and big rooms. ||| O efeito de eco do jogo em cavernas e salas grandes.
 Movie audio ||| Áudio dos vídeos
@@ -809,6 +818,10 @@ Off (the default). On if the light page is too bright for you. ||| Desligado (pa
 Extended memory ||| Memória ampliada
 For HD texture packs. On: the game gets up to 8 GB of memory instead of the Switch's 3.25 GB (6 GB on a PC with less than 12 GB of RAM), and its models and textures get most of it - with or without the pack's own memory patch. Without it, a big pack stops the game with a memory error. Off (the default): as on the Switch. Applies at the next start. ||| Para pacotes de texturas HD. Ligado: o jogo recebe até 8 GB de memória em vez dos 3,25 GB do Switch (6 GB em um PC com menos de 12 GB de RAM), e seus modelos e texturas ficam com a maior parte, com ou sem o patch de memória do pacote. Sem isso, um pacote grande para o jogo com um erro de memória. Desligado (padrão): como no Switch. Vale no próximo início.
 Lets the game use up to 8 GB of memory instead of the Switch's 3.25 GB (applies at the next start). ||| Permite que o jogo use até 8 GB de memória em vez dos 3,25 GB do Switch (vale no próximo início).
+Tutorial videos ||| Vídeos de tutorial
+The game's tutorial videos in the lower-right corner, such as a new move when it first appears. Off: they are not drawn; the game's tutorial text and button prompts stay. Changes at once. ||| Os vídeos de tutorial do jogo no canto inferior direito, como um movimento novo ao aparecer pela primeira vez. Desligado: eles não são desenhados; os textos de tutorial e as dicas de botões do jogo continuam. Muda na hora.
+The game's tutorial videos in the lower-right corner, such as a new move when it first appears. ||| Os vídeos de tutorial do jogo no canto inferior direito, como um movimento novo ao aparecer pela primeira vez.
+On (the default). Off hides the video; the game's tutorial text and button prompts stay. ||| Ligado (padrão). Desligado oculta o vídeo; os textos de tutorial e as dicas de botões do jogo continuam.
 Snapshot Mode camera speed ||| Velocidade da câmera no Modo Foto
 How fast the right stick and the mouse turn the camera in Snapshot Mode, on top of their own speeds: the game's camera sensitivity doesn't count there. Lower to line up a picture. Changes at once. ||| A velocidade com que o analógico direito e o mouse giram a câmera no Modo Foto, além das velocidades deles: a sensibilidade de câmera do jogo não conta ali. Diminua para enquadrar uma foto. Muda na hora.
 How fast the camera turns while you take a picture. ||| A velocidade com que a câmera gira enquanto você tira uma foto.

@@ -430,6 +430,10 @@ static void layout_draw(Cpu *c) {
         const char *name = *(const char **)(uintptr_t)(c->x[0] + 0x30);
         if (name && (uintptr_t)name > 0x7000000000ull && !strncmp(name, "ControllerGuideSnapShot", 23)) return;
     }
+    if (!g_settings.tutorial_videos && c->x[0]) {  // Tutorial videos (Display, #335): not drawn, as the play guide's text stays
+        const char *name = *(const char **)(uintptr_t)(c->x[0] + 0x30);
+        if (name && (uintptr_t)name > 0x7000000000ull && !strncmp(name, "PlayGuideMovie", 14)) return;
+    }
     extern void odyssey_wide_layout(uint64_t di);
     if (c->x[1]) odyssey_wide_layout(c->x[1]);
     static _Thread_local int depth;

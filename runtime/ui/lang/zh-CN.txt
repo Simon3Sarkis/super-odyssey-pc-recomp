@@ -123,6 +123,15 @@ Compiles the game's shader archives and pipeline states recorded during play at 
 Sound ||| 声音
 Volume ||| 音量
 The game's volume. 100% is the game's own level; above it, louder. ||| 游戏音量。100% 为游戏本身的水准；更高则更响。
+Master volume ||| 总音量
+Music ||| 音乐
+Sound effects & voices ||| 音效和语音
+The volume of the whole game. Music and sound effects are set on top of it. ||| 整个游戏的音量。音乐和音效在此基础上调节。
+The game's music, the title screen and the radio, on top of the master volume. ||| 游戏音乐，包括标题画面和收音机。在总音量基础上调节。
+Footsteps, menu sounds, hits and characters' voices, on top of the master volume. ||| 脚步声、菜单声音、击中声和角色语音。在总音量基础上调节。
+The volume of the whole game. ||| 整个游戏的音量。
+The game's music: the title screen and the radio, too. ||| 游戏音乐：标题画面和收音机也包括在内。
+Footsteps, menu sounds, hits and characters' voices. ||| 脚步声、菜单声音、击中声和角色语音。
 Reverb ||| 混响
 The game's echo effect in caves and big rooms. ||| 游戏在洞穴和大厅中的回声效果。
 Movie audio ||| 视频音频
@@ -588,6 +597,10 @@ Off (the default). On if the light page is too bright for you. ||| 关（默认�
 Extended memory ||| 扩展内存
 For HD texture packs. On: the game gets up to 8 GB of memory instead of the Switch's 3.25 GB (6 GB on a PC with less than 12 GB of RAM), and its models and textures get most of it - with or without the pack's own memory patch. Without it, a big pack stops the game with a memory error. Off (the default): as on the Switch. Applies at the next start. ||| 用于高清材质包。开：游戏最多可使用 8 GB 内存，而不是 Switch 的 3.25 GB（内存少于 12 GB 的电脑为 6 GB），其中大部分分给模型和材质，无论材质包是否带有自己的内存补丁。不开启时，较大的材质包会使游戏因内存错误而停止。关（默认）：与 Switch 相同。下次启动时生效。
 Lets the game use up to 8 GB of memory instead of the Switch's 3.25 GB (applies at the next start). ||| 让游戏最多使用 8 GB 内存，而不是 Switch 的 3.25 GB（下次启动时生效）。
+Tutorial videos ||| 教程视频
+The game's tutorial videos in the lower-right corner, such as a new move when it first appears. Off: they are not drawn; the game's tutorial text and button prompts stay. Changes at once. ||| 游戏右下角的教程视频，例如新动作首次出现时的演示。关：不绘制视频；游戏的教程文字和按键提示仍然保留。立即生效。
+The game's tutorial videos in the lower-right corner, such as a new move when it first appears. ||| 游戏右下角的教程视频，例如新动作首次出现时的演示。
+On (the default). Off hides the video; the game's tutorial text and button prompts stay. ||| 开（默认）。关会隐藏视频；游戏的教程文字和按键提示仍然保留。
 Snapshot Mode camera speed ||| 拍照模式镜头速度
 How fast the right stick and the mouse turn the camera in Snapshot Mode, on top of their own speeds: the game's camera sensitivity doesn't count there. Lower to line up a picture. Changes at once. ||| 拍照模式中右摇杆和鼠标转动镜头的速度，在它们各自的速度之上计算：游戏的镜头灵敏度在该模式中不起作用。调低可更方便地构图。立即生效。
 How fast the camera turns while you take a picture. ||| 拍照时镜头转动的速度。

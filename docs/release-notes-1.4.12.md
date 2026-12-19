@@ -1,0 +1,5 @@
+## Fixed
+
+- **AMD graphics crashes on Windows** (#330, #331): the game now uses the same guarded GPU writes and separate compute queue as the Linux version. The small GPU writes that could make the graphics driver stop responding in `dispatch_compute` no longer split the frame's graphics work. I reproduced the same crash with this path off and couldn't make it happen with it on, but I don't have the cards from those reports. Please tell me if it still happens.
+- **Low frame rate on Windows with AMD graphics**: the same change removes the long GPU waits that slowed AMD cards on Windows. On my test PC's integrated AMD graphics, the Cap Kingdom route went from 54-55 to 60 FPS. It is on by default for AMD and NVIDIA, and stays off on Intel for now as I have no Intel card to test.
+- **Low-end laptops with a 2 GB graphics card**: the low-end preset chosen at first start (50% internal resolution, dynamic resolution, smooth gradients off) now also applies to discrete graphics cards with 2.5 GB of video memory or less, such as the GeForce MX110. Existing settings are not changed; use Restore Defaults to pick it up. Cards with 3 GB or more are unchanged.

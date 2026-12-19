@@ -115,6 +115,17 @@ director's camera (after the preparation: its update would overwrite it), the dr
 eye's already, so the hook has nothing to do - and the camera as the game made it back. `ODYSSEY_STEREO_PRE=0`: the eye
 in the copy, as before.
 
+**The extra preparation and the render thread.** The left eye's preparation is one more than the game makes in a
+tick, and the game keeps what a preparation writes for the draw (the water's view-projection block) in two buffers,
+written in turn. The tick's own preparation takes one; the left eye's takes the other - the one the previous picture's
+right eye was drawn from, while the render thread may still be a draw behind (`rq_present_throttle`: one frame at
+most). The right eye's water then came out with the left eye's matrices in some frames: a shimmer on every water
+surface, in the right eye only (the Seaside Kingdom's sea, camera still: 2 to 8 right-eye jumps in 40 consecutive
+frames, none in the left; none at all with the eye in the copy). `stage_draw` now runs the queued lists (`rq_drain`)
+before that preparation: 0 jumps in 160 frames at 82.5 pairs and 40 at 60, 1.0.0 the same, the rate unchanged. Two
+preparations per eye made it worse the other way round (the left eye read the right's), which is what gave the
+two-buffer model away. `renderer_stereo_eye` also drops the guest-memory copies that draws of one submission share.
+
 How it was found, for the next such thing: `ODYSSEY_STEREO_DEPTH=0` (both eyes from the one camera) gave identical
 halves, so nothing was drawn differently in the second draw; a block-wise comparison of the eyes (fine detail matched
 at zero shift where the picture's own shift is 8 px or more) marked the water and nothing else; `ODYSSEY_DEBUG_FRAME`

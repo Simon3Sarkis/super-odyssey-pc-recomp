@@ -778,7 +778,19 @@ static void stage_draw(Cpu *c) {
         last_stage = enabled ? c->x[0] : 0;
         // (90: the gameplay frames are between ticks too)
         if (last_stage && draw_lead != 0.0f && odyssey_pose_enabled()) odyssey_pose_draw(c, draw_lead);
-        if (eye_cam) { static bool logged_left; prepare_extra_draw(c, "stage (the left eye's)", &logged_left); }
+        if (eye_cam) {
+            // (This preparation is one more than the game makes in a tick, and the game keeps what a preparation
+            // writes for the draw - the water surface's view-projection block - in two buffers, written in turn. The
+            // tick's own preparation took one; this one takes the other - the one the previous picture's right eye
+            // was drawn from, and the render thread may still be a draw behind (rq_present_throttle: one frame at
+            // most): the right eye's water then came out with the left eye's matrices in some frames, a shimmer on
+            // every water surface in the right eye - 4 to 8 of 40 consecutive frames at the Seaside Kingdom's sea.
+            // So: the lists queued so far are run first. The tick's logic has just run meanwhile; there is seldom
+            // anything to wait for.)
+            if (rq_enabled()) rq_drain();
+            static bool logged_left;
+            prepare_extra_draw(c, "stage (the left eye's)", &logged_left);
+        }
     }
     if (eye_cam) odyssey_stereo_shadow_fit(c->x[0], eye_cam, cam_view);
     original_stage_draw(c);

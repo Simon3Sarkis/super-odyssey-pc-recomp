@@ -14144,7 +14144,13 @@ void vk_present_view_fmt(VkCommandBuffer cb, VkFormat fmt, VkImageView src, floa
 // weaver's shared texture (leiasr.c). A flat draw (eye 2: a scene without extra draws, a load) goes to both halves.
 // ODYSSEY_LOG_STEREO=1: every 600 window frames, how many were pairs.
 static int g_stereo_eye = 2;
-void renderer_stereo_eye(int eye) { g_stereo_eye = eye; }
+// (the render thread, at the head of each draw's lists; the copies of guest memory that draws of one submission share
+// are dropped with it - guest_copy: "within a command list nothing writes guest memory", and between the two eyes'
+// lists the game has rewritten what depends on the eye)
+void renderer_stereo_eye(int eye) {
+    g_stereo_eye = eye;
+    guest_copy_flush();
+}
 int vk_stereo_eye(void) { return g_stereo_eye; }
 // The 3D mode in effect for the window (STEREO_*, 0: off)
 int vk_stereo_mode(void) {

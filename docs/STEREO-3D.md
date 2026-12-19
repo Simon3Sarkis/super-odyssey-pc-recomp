@@ -99,6 +99,29 @@ warp, loading) show flat for the moment.
   is as before. Measured in the flight to the Lake Kingdom, 640-pixel eyes: the cabin - wall +3 px, Mario 0, the rack
   in front -4 (before: everything near +10); the hull close-up -7 px settling to -1 (before -10).
 
+## Water: the eye before the game's graphics preparation
+
+Some of what a stage draws takes its view not from the draw's camera but from what the game's graphics preparation
+(`al::updateGraphicsPrev`) made of the scene's own camera. The water's surface is one: its vertex shader projects with a
+view-projection of its own (uniform block 13: `gl_Position = cb13 * world`, the waves' height from textures by world
+position). With the eye placed in `StageScene::drawMain`'s copy of the camera alone, the whole surface was drawn from
+the one camera for both eyes - its waves at the same place on the screen in each, at the screen's depth, in front of
+the lake they belong to ("jarring" in the Lake Kingdom).
+
+So in a stage the scene's own camera is placed for the draw's eye **before** the preparation, and the preparation runs
+for both eyes (`stage_eye_begin` / `stage_draw`, hle/odyssey_120.c; the tick's own run of it saw the game's camera). In
+order: the in-between camera (on the same camera object as the hook used), the eye, the preparation, the shadow
+director's camera (after the preparation: its update would overwrite it), the draw - whose copy of the camera is the
+eye's already, so the hook has nothing to do - and the camera as the game made it back. `ODYSSEY_STEREO_PRE=0`: the eye
+in the copy, as before.
+
+How it was found, for the next such thing: `ODYSSEY_STEREO_DEPTH=0` (both eyes from the one camera) gave identical
+halves, so nothing was drawn differently in the second draw; a block-wise comparison of the eyes (fine detail matched
+at zero shift where the picture's own shift is 8 px or more) marked the water and nothing else; `ODYSSEY_DEBUG_FRAME`
+in a 3D frame dumps both eyes' passes at full size, and the same comparison per pass pair put the first such blocks
+at the water's pass (17-19 of ~620 blocks with depth, 1.4.1; 21 on 1.0.0; after: 5 and 4). `ODYSSEY_DUMP_GLSL` with
+`ODYSSEY_VK_NO_SPIRV_CACHE=1` gave the water's vertex shader to read.
+
 ## The sun's shadows: one fit for both eyes
 
 The game fits the sun's shadow map to the view's camera in every draw (`al::GraphicsSystemInfo::updateViewGpu` ->
@@ -175,7 +198,8 @@ twice per frame, so the rate halves. Either way the budget to plan for is about 
 ## Testing
 
 `ODYSSEY_LOG_STEREO=1` logs the convergence, eye offset and shear every 2 s, every change between pairs and flat
-frames and, every 600 window frames, how many were pairs; `ODYSSEY_LOG_LEIASR=1` the weaver's steps, per-second counts and the tracked eye positions;
+frames and, every 600 window frames, how many were pairs; `ODYSSEY_STEREO_DEPTH=<percent>` overrides the depth (0: both
+eyes from one camera - what still differs between the halves is not parallax); `ODYSSEY_LOG_LEIASR=1` the weaver's steps, per-second counts and the tracked eye positions;
 `ODYSSEY_LEIASR_DUMP=<n>` writes, from the nth weave and for three in a row, what Direct3D sees - `leiasr-eyes-0..2.bmp`
 (both eyes side by side) and `leiasr-woven-0..2.bmp` (the weaver's output) - into the working folder. A window shot (`ODYSSEY_WINDOW_SHOT=<frame>`)
 shows the window as the display gets it - both halves. A matched pair of shots with and without 3D at the same frame,

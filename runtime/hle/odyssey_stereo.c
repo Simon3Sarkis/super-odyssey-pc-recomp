@@ -178,7 +178,7 @@ static float convergence_update(const float *pose, int eye) {
 static uint64_t g_flag_at;
 static uint8_t g_flag_was;
 static bool guest_ptr(uint64_t p, uint64_t room) { return p >= GUEST_LO && p < GUEST_HI - room && !(p & 3); }
-static void shadow_fit_shared(uint64_t scene, uint64_t cam) {
+static void shadow_fit_shared(uint64_t scene, uint64_t cam, const void *view) {
     static int on = -1;
     static uint64_t director_at;
     if (on < 0) { const char *e = getenv("ODYSSEY_STEREO_SHADOW_FIT"); on = !(e && !atoi(e)); director_at = loader_main_is_v141() ? 0xb8 : 0xb0; }
@@ -202,7 +202,7 @@ static void shadow_fit_shared(uint64_t scene, uint64_t cam) {
         if (!said) { said = true; LOG("[stereo] the shadow director's camera isn't the scene's kind: each eye keeps its own shadow fit\n"); }
         return;
     }
-    memcpy((void *)(uintptr_t)(sd + 0x40), (const void *)(uintptr_t)(cam + 8), 0x30 + 0x24);  // the view matrix, then eye / target / up
+    memcpy((void *)(uintptr_t)(sd + 0x40), view, 0x30 + 0x24);  // the view matrix, then eye / target / up
     memcpy((void *)(uintptr_t)(sd + 0x98 + 8), (const void *)(uintptr_t)(g_projection + 8), 0xbc - 8);  // (its matrices are up to date)
     if (!g_flag_at) g_flag_was = *(uint8_t *)(uintptr_t)(param + 0x6c);
     g_flag_at = param + 0x6c;
@@ -214,17 +214,37 @@ void odyssey_stereo_draw_end(void) {
     if (g_flag_at) { *(uint8_t *)(uintptr_t)g_flag_at = g_flag_was; g_flag_at = 0; }
 }
 
+void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update_matrix, float *pose, int eye);
+static bool g_fit_here = true;
+// (hle/odyssey_120.c stage_draw) the same without the shadow director's part, which then comes separately - after the
+// game's graphics preparation, whose shadow director update would overwrite it: odyssey_stereo_shadow_fit, with the
+// camera's matrix and eye / target / up (0x54 bytes, sead::LookAtCamera +8) as they were before the eye
+void odyssey_stereo_camera_only(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update_matrix, float *pose, int eye) {
+    g_fit_here = false;
+    odyssey_stereo_camera(c, scene, cam, update_matrix, pose, eye);
+    g_fit_here = true;
+}
+void odyssey_stereo_shadow_fit(uint64_t scene, uint64_t cam, const void *view) {
+    if (g_projection) shadow_fit_shared(scene, cam, view);
+}
+
 void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update_matrix, float *pose, int eye) {
     if (!update_matrix || cam < GUEST_LO || cam >= GUEST_HI - 0x60) return;
     float depth = g_settings.stereo_depth;
     if (!(depth >= 0.1f && depth <= 6.0f)) depth = 1.5f;
+    {   // ODYSSEY_STEREO_DEPTH=<percent> (tests; 0: both eyes from the one camera - what still differs between the
+        // halves then isn't parallax but something the second draw does differently)
+        static float env = -2.0f;
+        if (env < -1.0f) { const char *e = getenv("ODYSSEY_STEREO_DEPTH"); env = e && *e ? (float)atof(e) : -1.0f; }
+        if (env >= 0.0f) depth = env;
+    }
     depth *= 0.01f;  // (percent of the width -> share of the width: the far parallax in NDC half-widths)
     float sign = eye ? 1.0f : -1.0f;  // (right eye: the camera moved to the right)
     if (g_settings.stereo_swap_eyes) sign = -sign;
     float thx = tan_half_fovx(c, scene);
     float conv = convergence_update(pose, eye);
     float e = depth * conv * thx;  // the eye's offset from the game's camera, world units
-    shadow_fit_shared(scene, cam);  // (while the copy is still the game's own camera)
+    if (g_fit_here) shadow_fit_shared(scene, cam, (const void *)(uintptr_t)(cam + 8));  // (while the camera is still the game's own)
     // the camera's right vector: forward x up (looking down -z with +y up gives +x)
     float f[3] = {pose[3] - pose[0], pose[4] - pose[1], pose[5] - pose[2]};
     float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);

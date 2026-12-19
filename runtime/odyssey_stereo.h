@@ -24,6 +24,10 @@ bool odyssey_stereo_on(void);
 // nine floats `pose`) placed for `eye` (0 left, 1 right) and its view matrix made (update_matrix: sead::LookAtCamera::
 // doUpdateMatrix) and sheared for the convergence. scene: the StageScene (its projection is read for the field of view).
 void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update_matrix, float *pose, int eye);
+// (hle/odyssey_120.c stage_draw) the camera placed for the eye before the game's graphics preparation, and the shadow
+// director's camera after it: view = the camera's matrix and eye / target / up (0x54 bytes) from before the eye
+void odyssey_stereo_camera_only(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update_matrix, float *pose, int eye);
+void odyssey_stereo_shadow_fit(uint64_t scene, uint64_t cam, const void *view);
 // (hle/odyssey_120.c proc_draw, after the frame's draw) the shadow director's stored-camera mode off again
 void odyssey_stereo_draw_end(void);
 // The convergence distance in effect (the screen plane, game units), for the overlay and the log

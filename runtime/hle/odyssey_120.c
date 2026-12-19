@@ -273,7 +273,10 @@ static bool camera_draw_inner(Cpu *c, uint64_t cam, uint64_t draw_scene, uint64_
 // the pose is sampled - 1.4.1 too since 2026-11-21.)
 // ODYSSEY_LOG_CAMERA=1 (frame pacing tests): each stage draw's camera as drawn - time, extra draw, Mario's lead, tick,
 // eye and target, then the same as the game made them (raw: without the in-between camera) ("[camera] ...")
+static uint64_t look_at_camera;  // al::getLookAtCamera(const al::IUseCamera *, int)
+static bool g_pre_eye;  // (stage_draw) the scene's camera already holds this draw's eye: the copy made from it is done
 void odyssey_camera_draw(Cpu *c) {
+    if (g_pre_eye) return;
     static int v141 = -1, lg = -1;
     if (v141 < 0) v141 = loader_main_is_v141();
     if (lg < 0) lg = getenv("ODYSSEY_LOG_CAMERA") != NULL;
@@ -726,11 +729,48 @@ static void prepare_extra_draw(Cpu *c, const char *what, bool *logged) {
     }
 }
 
+// Stereo 3D in a stage: the scene's own camera is placed for the draw's eye BEFORE the game's graphics preparation
+// (al::updateGraphicsPrev), and that preparation runs for both eyes - the tick's own run of it saw the game's camera.
+// Some of what a stage draws takes its view from there instead of from the draw's camera: the water's surface has a
+// view-projection of its own (its uniform block 13, filled by the preparation from the scene's camera), so with the
+// eye placed in StageScene::drawMain's copy alone (the hook, odyssey_camera_draw - how it was until 2026-12-19) the
+// whole surface was drawn from the one camera for both eyes: its waves stood at the same place on the screen in each,
+// at the screen's depth, in front of the lake they belong to (owner: "jarring" in the Lake Kingdom). Measured there,
+// blocks of fine detail with no disparity where the picture has depth, right after the water's pass: 17-19 before, 1-3.
+// In order: the in-between camera (as the hook did it, on the same camera object), the eye, the preparation, the
+// shadow director's camera (after the preparation: its update would overwrite it), the draw - whose copy of the
+// camera is then the eye's already - and the camera as the game made it back.
+// ODYSSEY_STEREO_PRE=0 (tests): the eye in the copy, as before.
+static void stage_eye_begin(Cpu *c, uint64_t *cam_out, uint8_t was[0x54], uint8_t view[0x54]) {
+    *cam_out = 0;
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("ODYSSEY_STEREO_PRE"); on = !(e && !atoi(e)); }
+    if (!on || !stereo_pair_loop || !camera_matrix_any || !look_at_camera) return;
+    uint64_t scene = c->x[0];
+    if (scene < GUEST_LO || scene >= GUEST_HI - 0x100) return;
+    Cpu probe = *c;
+    probe.x[0] = scene + 0x18;  // (the Scene's IUseCamera subobject, view zero)
+    probe.x[1] = 0;
+    guest_call(&probe, look_at_camera);
+    uint64_t cam = probe.x[0];
+    if (cam < GUEST_LO || cam >= GUEST_HI - 0x60 || (cam & 3)) return;
+    memcpy(was, (const void *)(uintptr_t)(cam + 8), 0x54);
+    float *pose = (float *)(uintptr_t)(cam + 0x38);
+    if (enabled && odyssey_motion_enabled() && camera_matrix && camera_inbetween()) camera_draw_inner(c, cam, scene, cam, pose);
+    memcpy(view, (const void *)(uintptr_t)(cam + 8), 0x54);  // (this picture's camera, both eyes': the shadow map's)
+    odyssey_stereo_camera_only(c, scene, cam, camera_matrix_any, pose, stereo_eye);
+    *cam_out = cam;
+    g_pre_eye = true;
+}
+
 static void stage_draw(Cpu *c) {
     stage_draw_ns=plat_now_ns();
     prepared_scene_drew = true;
     static bool logged;
     static uint64_t last_stage;
+    uint64_t eye_cam;
+    uint8_t cam_was[0x54], cam_view[0x54];
+    stage_eye_begin(c, &eye_cam, cam_was, cam_view);
     if (enabled && extra_draw) {
         if (c->x[0] == last_stage && odyssey_pose_enabled() && draw_lead != 0.0f) odyssey_pose_draw(c, draw_lead);
         prepare_extra_draw(c, "stage", &logged);
@@ -738,8 +778,12 @@ static void stage_draw(Cpu *c) {
         last_stage = enabled ? c->x[0] : 0;
         // (90: the gameplay frames are between ticks too)
         if (last_stage && draw_lead != 0.0f && odyssey_pose_enabled()) odyssey_pose_draw(c, draw_lead);
+        if (eye_cam) { static bool logged_left; prepare_extra_draw(c, "stage (the left eye's)", &logged_left); }
     }
+    if (eye_cam) odyssey_stereo_shadow_fit(c->x[0], eye_cam, cam_view);
     original_stage_draw(c);
+    if (eye_cam) memcpy((void *)(uintptr_t)(eye_cam + 8), cam_was, sizeof cam_was);
+    g_pre_eye = false;
 }
 
 // Stereo 3D in the scenes that hand their own camera straight to the view renderer (the Odyssey's flight between
@@ -748,7 +792,6 @@ static void stage_draw(Cpu *c) {
 // inside. The scene's own camera is placed for this draw's eye before the draw and put back after it - its matrix and
 // its eye / target / up (sead::LookAtCamera +8 .. +0x5c). (Until 2026-12-19 these scenes were drawn twice from the one
 // camera: pairs, and no depth - "the 3D effect isn't showing up" in the flight to the Lake Kingdom.)
-static uint64_t look_at_camera;  // al::getLookAtCamera(const al::IUseCamera *, int)
 typedef struct { uint64_t cam; uint8_t was[0x54]; } LiveEye;
 static void live_eye_begin(Cpu *c, LiveEye *le) {
     le->cam = 0;

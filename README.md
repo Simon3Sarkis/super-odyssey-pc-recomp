@@ -2,503 +2,326 @@
 
 <p align="center">
   <a href="https://github.com/Simon3Sarkis/super-odyssey-pc-recomp/releases/latest"><b>Download</b></a> ·
-  <a href="#install">Get started</a> ·
-  <a href="docs/STATUS.md">Status</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#performance">Performance</a> ·
   <a href="#known-issues">Known issues</a> ·
+  <a href="docs/STATUS.md">Status</a> ·
   <a href="docs/ENGINEERING-NOTES.md">Engineering notes</a> ·
   <a href="https://github.com/Simon3Sarkis/super-odyssey-pc-recomp/issues">Issues</a>
 </p>
 
 <p align="center"><a href="https://recomplauncher.com/game/super-odyssey-pc-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
 
-**Super Odyssey PC Recomp** is a native PC port of *Super Mario Odyssey* (Nintendo Switch, versions 1.0.0 and 1.4.1)
-for Windows, Linux and the Steam Deck, made by static recompilation and built on your PC from your own copy of the
-game.
+**Super Odyssey PC Recomp** is a native PC port of *Super Mario Odyssey* (Switch 1.0.0 and 1.4.1) for Windows, Linux
+and the Steam Deck - and an experimental Apple Silicon macOS build - built by static recompilation from your own copy
+of the game. No emulator runs while you play: the game's code is compiled into a native program and its Switch services
+and NVN graphics are reimplemented on Vulkan.
+
+> [!IMPORTANT]
+> **Bring your own game.** Nothing from Nintendo ships here - no game files, code, assets or fonts. You need the
+> extracted **`exefs`** and **`romfs`** folders of your own copy of Super Mario Odyssey (1.0.0, or 1.4.1 with the
+> update's full `romfs`). Instructions for obtaining game files are not provided.
+
+> [!NOTE]
+> **AI-made, human-tested.** AI agents write the code - mostly **Claude** (Anthropic), with fixes and features from
+> OpenAI **Codex**, **DeepSeek V4.1 Flash** and human contributors. The maintainer directs the work, tests every build
+> on a Windows PC and a Steam Deck, reproduces reports and runs releases. Prompt and rules: [How this was made](#how-this-was-made).
+
+> [!WARNING]
+> **Early preview.** The whole game is playable, but some places still have trouble ([Known issues](#known-issues)).
+> Above 60 FPS is less smooth than 60; if something breaks at a high frame rate, set **Performance > Frame rate** to 60
+> for that moment and report it.
+
+## Features
+
+- **The whole game, 1.0.0 and 1.4.1**, from your own files, 1:1 with the Switch in picture, physics, timing, audio and
+  behaviour; enhancements are optional and off unless they only add speed or resolution.
+- **Fast everywhere**: 60 FPS on a Steam Deck and integrated graphics (a Ryzen 9 9950X3D's Radeon went from 54-55 to
+  60 FPS in 1.4.12); caps 30-240 FPS plus **Match display** (frames above 60 are really drawn); up to 4x the Switch's
+  resolution (4K and beyond); 16:9, 16:10, 21:9, 32:9, 4:3 or **Fill window** with more at the sides.
+- **Image options**: DLSS / DLAA, FSR 1 / 2 / 3.1 / 4 (FSR 4 on RX 9000 only), XeSS, FSR and DLSS frame generation
+  (beta), Reflex; HUD at full resolution after upscaling; FXAA / SMAA; 2x / 4x shadows, shadow quality and distance;
+  texture detail and 16x AF; bloom, motion blur, smooth gradients, ambient occlusion, native HDR with grading, field of
+  view, sharper HUD, Snapshot Mode at full rate / Clean Snapshot Mode, Docked / Handheld mode, dynamic resolution.
+- **Weak-PC ready**: shaders prepared before first play and re-prepared automatically after updates; an unseen effect
+  builds once and is kept. First start on integrated graphics or a discrete card with <=2.5 GB VRAM picks the **low-end
+  preset** (50% internal resolution, dynamic resolution, gradients off) and Low memory under 12 GB RAM. The menu has
+  **Apply low-end PC preset**, Low GPU memory mode, opt-in 8 GB Extended memory for HD texture packs, and catch-up so
+  the game stays real time below 60 FPS.
+- **Controllers, keyboard, mouse and motion**: Xbox, PlayStation, Switch Pro, Joy-Cons and Steam Deck; mouse camera,
+  Shift walk modifier (30% stick), every button/key/mouse bind rebindable. Prompts follow the device/controller you use
+  (keys/mouse, Xbox, PlayStation, Switch) or lock in **Controls > Button prompts**. Gyro on PlayStation, Switch,
+  Joy-Con, 8BitDo and Deck (also with Steam Input on) or DSU server; shake button, down throw, controller type;
+  vibration, DualSense HD haptics via [RenHDrum](https://github.com/trzz1214/RenHDrum) (Windows), Switch 2 controllers
+  over Bluetooth (Windows, off by default).
+- **A settings UI drawn by the game**: **Options > PC Settings** in the game's own menus has every setting with
+  the game's own layout, cursor, sounds and prompts; the **F1 / F8** menu adds tabs, presets, search (Ctrl+F), live
+  picture, descriptions, recommendations and dark mode, by controller, mouse or keyboard.
+- **Extras**: built-in updates, RomFS mods, optional [SMOO-Plus](docs/smoo-plus.md) online multiplayer (1.0.0, off by
+  default), 5.1 surround, performance overlay, Discord activity (off), readable crash reports with matching signatures,
+  Action Guide in your browser, Brazilian Portuguese translation installer and RecompLauncher support.
 
 <p align="center">
   <a href="docs/media/shot-1-metro-street.jpg"><img src="docs/media/shot-1-metro-street.jpg" alt="Metro Kingdom at 4K" width="24%"></a>
   <a href="docs/media/shot-2-cap-moon.jpg"><img src="docs/media/shot-2-cap-moon.jpg" alt="Cap Kingdom at 4K" width="24%"></a>
-  <a href="docs/media/shot-3-cascade-falls.jpg"><img src="docs/media/shot-3-cascade-falls.jpg" alt="Cascade Kingdom at 4K" width="24%"></a>
   <a href="docs/media/shot-4-sand-town.jpg"><img src="docs/media/shot-4-sand-town.jpg" alt="Sand Kingdom at 4K" width="24%"></a>
-</p>
-<p align="center">
   <a href="docs/media/shot-5-wooded-forest.jpg"><img src="docs/media/shot-5-wooded-forest.jpg" alt="Wooded Kingdom at 4K" width="24%"></a>
-  <a href="docs/media/shot-6-sand-odyssey.jpg"><img src="docs/media/shot-6-sand-odyssey.jpg" alt="The Odyssey in the Sand Kingdom at 4K" width="24%"></a>
-  <a href="docs/media/shot-7-lost-dusk.jpg"><img src="docs/media/shot-7-lost-dusk.jpg" alt="Lost Kingdom at 4K" width="24%"></a>
-  <a href="docs/media/shot-8-metro-rooftop.jpg"><img src="docs/media/shot-8-metro-rooftop.jpg" alt="Metro Kingdom rooftops at 4K" width="24%"></a>
 </p>
-<p align="center"><sub>Screenshots taken in Super Odyssey PC Recomp at 3840 x 2160 (click for full size). The game is © Nintendo; you need your own copy to run it.</sub></p>
+<p align="center"><sub>Captured in Super Odyssey PC Recomp at 3840 x 2160. More in <a href="docs/media">docs/media</a>.</sub></p>
 
-<p align="center"><img src="docs/media/progress/overall.svg" alt="Overall progress" width="420"></p>
+## How it works
 
-> [!IMPORTANT]
-> **You must bring your own game.** This project contains **no game files, no game code and no assets** -
-> only the installer and the source code. To play, you need the **`exefs` and `romfs` folders of your own copy of
-> Super Mario Odyssey**, already extracted. Instructions for getting game files are
-> not provided, and requests for game files will be closed.
+- **Static recompilation.** `tools/gen.py` and `tools/lifter.py` translate the game's ARM64 code (`main`, `sdk`,
+  `subsdk` NSO modules) into C, with 1.0.0 / 1.4.1 patches in `tools/odyssey_patches.py`. The installer compiles that C
+  on your PC with Zig / Clang into `extracted\odyssey_game.dll`. No game code, generated code or assets are in this repo.
+- **Runtime and HLE.** `runtime/` provides a small Horizon kernel (threads and core gates, memory, timing), IPC and HLE
+  services (files, saves, controllers, applets, audio), SDL3 window/input, FFmpeg movie playback, plus the installer,
+  game-code builder and updater.
+- **NVN on Vulkan.** `runtime/nvn/` implements the Switch's NVN on Vulkan with a Maxwell shader translator to GLSL /
+  SPIR-V, prepared pipeline seed and cache, present-id frame pacing and vsync timer lock, native extra frames above 60,
+  guarded GPU writes with a compute-only queue, HUD compositing after upscaling, and runtime hooks that steer game state
+  without changing generated code.
+- **How the game's own UI is drawn.** `runtime/hle/odyssey_options.c` hooks the Options screen's virtual functions: it
+  adds a fifth **PC Settings** row (the list has room for 14), borrows the game's Data page as the category list and its
+  Controls page as each settings page. `runtime/ui/game_page.mm` runs the port's option code without drawing to hand the
+  game plain rows (headings, roll values, toggles, status lines), and changes go back through the same code, so settings
+  apply and save exactly as from the menu. The game draws everything from your files - layout, font, red cap cursor,
+  arrows, footer, slide/fade motion, sounds, rumble and button prompts. The F1 / F8 overlay and installer are Dear ImGui
+  styled after the game's Options pages (light or dark, game font, live picture, tabs, presets).
+- **Prompts.** `runtime/nvn/kbprompts.c` / `texpatch.c` rewrite the game's own button prompts for what you actually use -
+  keyboard and mouse icons, or the active controller family's buttons (Xbox, PlayStation, Switch / Deck). PC Settings uses
+  the same prompts and footer icons; custom hints (like shake) name your controller or the button to press.
 
-> [!NOTE]
-> **This is an AI-made project.** The code of this port was written by AI: almost all of it by **Claude**
-> (Anthropic's AI model, through Claude Code), with some fixes and features from OpenAI's **Codex**. The maintainer
-> doesn't write the code; they direct the work, test every build on Windows and a Steam Deck, and run the releases.
-> See [Who made this](#who-made-this).
+## Performance
 
-> [!WARNING]
-> **This is an early preview.** The whole game can be played, but there are known issues (see
-> [Known issues](#known-issues)) and things that still need fixing. If something breaks at a high frame rate, set
-> **Performance > Frame rate** to 60 for that moment, and please report what you find.
+Measured with scripted runs on the test PC (Windows 11, Ryzen 9 9950X3D, RTX 4090 and its Radeon integrated graphics)
+and a Steam Deck OLED unless labelled; other PCs will differ. Details and switches:
+[docs/OPTIMIZATIONS.md](docs/OPTIMIZATIONS.md) and [docs/ENGINEERING-NOTES.md](docs/ENGINEERING-NOTES.md).
 
-## Features
+| Area | What was done | How | Result |
+|---|---|---|---|
+| Steam Deck 60 FPS | Present timing, vsync lock, early fences, guarded GPU writes, compute-only queue, direct depth reads, placed guest heap, SPIR-V slimming | `VK_KHR_present_wait` measures shown/dropped/held images and locks the 60 Hz timer to the panel; early fences let the game continue while the GPU works; pages the GPU writes are protected and only a real touch waits; small GPU writes use their own queue; bound depth is read in place; guest heap is mapped at its address; tiny SPIR-V helpers are inlined | Scripted Deck walk **42-46 -> 60 FPS**; first Cap visit **46-49 -> ~60**; guard waits **300-450 -> 0 ms / 2 s**; images held **5-9 -> 0-2** per 50 s; 1.4.12 Deck bench **60.00 FPS**, 0 skipped draws |
+| Windows AMD speed and crashes (1.4.12) | Guarded writes and compute queue enabled on Windows for AMD/NVIDIA (Intel opt-in) | `VirtualProtect` pages plus a vectored exception handler: wait for the GPU on result-range faults, trap-flag single-step neighbour touches; compute-only queue | AMD iGPU Cap route **54-55 -> 60.0 FPS**; waits **~1368 -> ~4 ms / 2 s**; submissions **~1085 -> 240 / 2 s**; 12,000 frames at 60 FPS mean, no faults; RTX 4090 60/120 FPS clean; the `dispatch_compute` device-lost reproduced with it off, not with it on (unconfirmed on the reporters' cards, #330/#331) |
+| Shader stutter and first start | Precompile every drawn shader, effect and compute shader; packed cache; seed checked each release; auto re-prepare after driver/version change; SPIR-V post-pass; all CPU cores | Pipeline libraries built in setup; cache keyed by the translator's source; trivial helper calls inlined out of SPIR-V; preparation runs on every core | First start **98 -> 44-51 s** (Deck **~6 -> ~3 min**); shader cache **2.2 GB -> under 0.7 GB**; a 3-minute ride translates **10** shaders itself (was thousands); vertex library CPU **175 -> 102 ms**, fragment **60 -> 13 ms**; full prep (RTX 4090) **125 -> 97 s** |
+| Memory | Fewer prepared pipelines, no NVIDIA pipeline binaries, packed cache, thread-stack leak fixed, allocator trim, honest numbers | Build only first-frame shaders warm; use the driver pipeline cache on NVIDIA; one zstd file; free alternate stacks; `M_ARENA_MAX` / `malloc_trim`; log committed and resident RAM separately | Six-kingdom route **14.7-15.6 GB -> 5.8-6.6 GB**; new player **6.0-9.1 -> 4.6-6.1 GB**; steady across long sessions |
+| Stutter in heavy views and CPU work | Fix port-side per-command-list costs; skip not-yet-built pipelines without holding the frame; no hold for blended/scissored full-screen sprites; flat ordered blocks for branchy GLSL; native Yaz0 unpacking off the core gate; fewer shader workers on small CPUs; gameplay catch-up | Only real full-screen passes freeze for a pipeline; emit flat ordered blocks for small branchy shaders; run decompression outside the emulated core gate; run extra game ticks below 60 | New Donk City power-line ride frames over 17 ms **73 -> 7-18** per ride; Bowser flashback on RTX 4050 Laptop **2-5 -> 60 FPS**; gate waits **11-15 -> 0**; at forced 32 FPS **60 -> 120 ticks / 2 s**; Deck first-visit effects build in the background with no frame held |
+| Audio | Bound the mixer's wait by its 4 ms clock with a precise sleep, ending early when the device queue runs low | The old 16 short sleeps stretched to 17-90 ms on a busy PC; the mixer now waits by the clock and starts early when needed | ~100 s recorded walk: first-play volume glitches **425 -> 0**, isolated ticks **138 -> 0**; gap runs **5/5/8/1 -> 1/0/2/0** |
+| Resolution and picture | Busy-time GPU counters for dynamic resolution; dynamic resolution switch; low-end first start for integrated and <=2.5 GB cards; glow mip-chain and high-res sampling fixes; upscaler size snapping; HUD layer and HUD quality; screen shapes; FSR 4 only on RX 9000 | Early fences made idle submission gaps look like GPU work, so count real busy time; average the glow's bright pass over the Switch's one-tap footprint; copy/sample the right mip levels; snap temporal upscaler inputs to sizes smaller targets divide into; composite UI after upscaling | Deck no longer stuck at minimum resolution (**960x540 -> 1600x900** at Match display); low-end first start reaches **60 FPS across kingdoms at 1080p** on a Radeon 780M; glow matches an emulator within 1-2% in average colour, contrast and saturation |
 
-- **The whole game from your own copy**, versions 1.0.0 and 1.4.1 - no emulator runs while you play
-- **60 FPS on a Steam Deck**, and at 60 FPS on integrated graphics such as the Radeon graphics built into a Ryzen 9
-  9950X3D
-- **Frame rates from 60 to 240 FPS**, with **Match display** picking the smoothest rate for your screen (above 60 is
-  less smooth than 60 for now: see [Known issues](#known-issues))
-- **Resolutions up to 4K and beyond** (up to 4x the Switch's), and any screen shape: **Fill window** takes the
-  window's own shape - wider than 16:9 shows more at the sides, and with **Narrow picture view > Full width** narrower
-  screens (16:10, 4:3) show more above and below - or a fixed 16:9, 16:10, 21:9, 32:9 or 4:3 with bars
-- **Upscaling** with NVIDIA DLSS / DLAA, AMD FSR 1 / 2 / 3.1 / 4 and Intel XeSS, the HUD drawn at full resolution over
-  the upscaled picture, plus **frame generation** (AMD FSR, NVIDIA DLSS beta) and NVIDIA Reflex
-- **Shaders prepared before you play**, and again by themselves after a driver update or an update of the port, so
-  they are not compiled while you play (a rare effect nobody has recorded yet can still hitch once)
-- **Native code where it counts**: some of the game's heaviest work runs as native PC code instead of recompiled
-  Switch code - unpacking the game's files when a kingdom loads takes much less CPU, with fewer drops right after
-- **Much lower memory use** than the first versions, and a Low memory option for PCs with less RAM
-- **Sharper than the Switch when you want it**: FXAA or SMAA, 2x / 4x shadow maps, texture detail, bloom, draw
-  distance, 16x anisotropic filtering, smooth colour gradients, a sharper HUD on large screens - and **the Switch's own
-  look by default**
-- **Any controller**, with button icons that match it (Xbox, PlayStation, Switch), a Joy-Con pair and vibration;
-  **keyboard and mouse** with a real mouse camera, and the mouse in the game's own menus
-- **Gyro / motion controls** with DualSense, DualShock 4, Switch Pro, Joy-Con, 8BitDo and the **Steam Deck's own
-  gyro** (also with Steam Input on): shake to throw Cappy, motion aiming, binoculars; sensitivity, inversion,
-  calibration and a shake button
-- **A settings menu with a live picture**: tabs along the top, every option saying what it does and what is
-  recommended, and the game itself shown while you change graphics settings - made for controller, mouse and keyboard,
-  in English, Korean and Brazilian Portuguese
-- **Steam Deck and PC handhelds**: 1280 x 800 at 60 FPS in Gaming Mode, a native Linux AppImage
-- **Built-in updates**, RomFS mods, 5.1 surround, a performance overlay, Discord activity (off by default)
-- **Crash reports you can read**: what happened, where, and a signature to match the same crash between players -
-  also when the game is started from a launcher
+<details>
+<summary><b>Milestones since the first releases</b></summary>
 
-<p align="center"><a href="docs/media/cap-120fps-4k-overlay.jpg"><img src="docs/media/cap-120fps-4k-overlay.jpg" alt="Cap Kingdom at 4K and 120 FPS with the performance overlay" width="80%"></a></p>
-<p align="center"><sub>Cap Kingdom at 3840 x 2160 and 120 FPS with the port's own performance overlay (0.4.4, upscaling and anti-aliasing off): the graphics card at 63%, the game using 3% of the CPU and 6.5 GB of RAM. One PC, an RTX 4090 with a Ryzen 9 9950X3D; other PCs and busier places will show other numbers.</sub></p>
+- **0.2-0.3:** first playable builds, installer and config pages, shader preparation, Linux AppImage, high-FPS crash
+  fixes, Vulkan frame generation, crash signatures, audio counters.
+- **0.4:** present timing and frame pacing; memory and shader cache cuts; shadows and ultrawide/16:10; crackling fix.
+- **0.5:** shader cache keyed by translator source, shipped pipeline seed, native decompression, Deck hitch fixes,
+  gyro through binoculars, lower Windows RAM, crash report summaries, Korean and Portuguese menu.
+- **0.6-0.9:** HUD after upscaling, glow and bloom fixes, FSR/DLSS/XeSS, AO, HDR and grading, Snapshot Mode,
+  first-person, amiibo, DSU motion, mouse camera, Deck motion and 60 FPS, dynamic resolution overrides, 30/40/45 FPS caps,
+  crash/menu input recorder.
+- **1.0-1.3:** 1.0 release, settings menu redesign (7 tabs, presets, search, live preview), 30-240 FPS range, validation
+  layer fixes, DualSense HD haptics (RenHDrum), PT-BR installer, SMOO-Plus online, Action Guide, compressed game files,
+  Switch 2 controllers, HDR / FOV / soft shadows, many Intel/AMD/NVIDIA fixes.
+- **1.4.0-1.4.6:** PC Settings in the game's Options, then every page drawn by the game itself; Esc pause/back; game cap
+  cursor, fonts, motion and sounds; Buttons and keys page; controller hints; extended 8 GB memory; dynamic resolution
+  rate; Vulkan 1.2 mode; low-end preset; crash fixes.
+- **1.4.7-1.4.11:** story cutscene shaders prepared; Bowser flashback fixed in the translator (flat ordered blocks);
+  depth-buffer copies for bound samples; HDR/Bloom/Motion blur with AA and upscalers; PC Settings scroll crash; Intel and
+  NVIDIA 470 dynamic-state fallbacks; macOS setup folder memory.
+- **1.4.12:** Windows guarded GPU writes and compute-only queue (AMD/NVIDIA default, Intel opt-in); low-end first start
+  for weak discrete cards (2.5 GB or less); Windows and Steam Deck validation; release.
 
-<p align="center">
-  <a href="docs/media/start-screen.jpg"><img src="docs/media/start-screen.jpg" alt="The start screen" width="49%"></a>
-  <a href="docs/media/settings-in-game.jpg"><img src="docs/media/settings-in-game.jpg" alt="The settings menu in game" width="49%"></a>
-</p>
-<p align="center"><sub>The start screen and the settings menu in game (0.5.3): Play first, categories as tabs along the top, every option explained, and the game's live picture on the right.</sub></p>
+</details>
 
-## Status
+## How it was tested
 
-| Area | Share | Progress |
-|---|---|---|
-| Core game | 45% | ![Core game](docs/media/progress/area-core-game.svg) |
-| Platforms and input | 15% | ![Platforms and input](docs/media/progress/area-platforms-and-input.svg) |
-| Performance | 15% | ![Performance](docs/media/progress/area-performance.svg) |
-| Graphics options | 12% | ![Graphics options](docs/media/progress/area-graphics-options.svg) |
-| Player features | 13% | ![Player features](docs/media/progress/area-player-features.svg) |
-
-Every part, what it means, what holds it back and how the average is calculated: [Status](docs/STATUS.md).
-
-**Current focus:** no crashes, steady memory and no frame drops, then the open [issues](../../issues) - the plan is in
-[docs/stability-plan.md](docs/stability-plan.md). Releases only go out after the release build itself has been
-played on Windows and checked on Linux.
-
-## What it is
-
-The game's ARM64 code is translated to C ahead of time and compiled into a regular program on your PC - no emulator
-runs while you play. The parts of the Switch the game talks to (kernel, system services, the NVN graphics API, audio)
-are reimplemented on the PC, with Vulkan for graphics.
-
-Windows 10 / 11 (x64). **Linux and Steam Deck: experimental** - an AppImage, see [docs/linux.md](docs/linux.md).
+The same test tools ship in the source as `ODYSSEY_*` variables: scripted controller, key and mouse input
+(`ODYSSEY_INPUT`, `ODYSSEY_HOST_INPUT`), recorded input replays, stage warps (`ODYSSEY_WARP`), screenshots at exact
+frames, slow-frame/display/shader/gate logs, sampling and GPU-pass profiles, and `tools/kingdom_tour.py` across all
+kingdoms. Tests use copies of game data and saves, never a real install. GitHub CI builds each release from a clean
+checkout; the exact Windows zip plays into the first kingdom and the AppImage passes the catalog probe (with and without
+a software Vulkan driver) before publishing (`tools/release.sh`). More, including how earlier tests misled us:
+[docs/ENGINEERING-NOTES.md](docs/ENGINEERING-NOTES.md).
 
 ## Install
 
-1. Download the latest `...-windows.zip` from [Releases](../../releases) and extract it anywhere
-   you own (for example `D:\Games`, **not** Program Files). Start `SuperOdysseyRecomp.exe`.
-   It isn't code-signed: if SmartScreen says "Windows protected your PC", choose *More info*, then *Run anyway*.
-2. The installer asks for:
-   1. **Your game**: the folder that holds the extracted **`exefs`** and **`romfs`** folders of your own Super Mario
-      Odyssey - version **1.0.0**, or **1.4.1** with the update already applied (its full `romfs`, not only the
-      update's). `exefs` holds `main`, `main.npdm` and `sdk`; `romfs` holds folders such as `StageData` and
-      `SystemData`.
-   2. **Install the game to**: where the game data, saves and shaders go (about 12 GB).
-3. Press **Install**. It copies the game data, recompiles the game code for your PC (a few minutes) and compiles every
-   shader (several minutes, once).
-4. Press **Play**. Every start then shows the start screen: **Play** (already selected: A, Enter or Start),
-   **Settings** and **Exit**. Untick *Show this screen at every start* to go straight to the game.
+**You need:** Windows 10/11 (x64), a Vulkan 1.3 GPU (1.2 experimental), AVX2 CPU recommended (older CPUs work, slower),
+8 GB RAM (16 GB recommended), about 12 GB free disk space, and the extracted `exefs` and `romfs` of your own game. On
+Linux / Steam Deck (experimental): a Vulkan 1.3 driver, `fuse3` if needed, and the steps in [docs/linux.md](docs/linux.md).
 
-<p align="center"><img src="docs/installer.png" alt="The installer" width="80%"></p>
+1. Download the latest `...-windows.zip` from [Releases](../../releases) and extract it somewhere you own (for example
+   `D:\Games`, **not** Program Files). Start `SuperOdysseyRecomp.exe`; it isn't code-signed, so if SmartScreen warns
+   choose **More info** > **Run anyway**.
+2. In the installer choose **Your game** (the folder holding `exefs` and `romfs`) and **Install the game to** (about
+   12 GB for data, saves and caches).
+3. Press **Install**: it copies the data, compiles the game code for your PC (a few minutes) and prepares shaders
+   (several minutes, once). Press **Play** when done. The start screen has **Play** (selected: A, Enter or Start),
+   **Settings** and **Exit**; untick *Show this screen at every start* to go straight in.
+
+<p align="center"><img src="docs/installer.png" alt="The installer" width="58%"></p>
 
 ## Updating
 
-New versions are published on this page. The game checks for them at start (in the background - only GitHub is
-contacted and nothing about you or your game is sent; you can switch this off) and shows a note when one is out.
-Open the menu (**F1**) > **Updates** > **Download and install**, then **Restart now**. Your game files, saves,
-settings and mods stay; if the new version needs it, the game code is rebuilt and the shaders re-prepared once, by
-themselves.
+The game checks GitHub in the background and notes when a new version is out (it can be switched off). Open **F1 >
+Updates > Download and install**, then **Restart now**. Game files, saves, settings and mods stay; the game code and
+shaders are rebuilt or re-prepared once when needed. You can also extract the new zip over your folder, or use the
+AppImage updater in [docs/linux.md](docs/linux.md).
 
-You can also download the new zip from [Releases](../../releases) and extract it over your current folder.
+## Settings and controls
 
-## Known issues
-
-Known problems and things not done yet:
-
-- **Being worked on** (from the [issues](../../issues)):
-  - "Out of graphics memory" a few seconds in on 8 GB laptops with integrated graphics (#120, #99): a fix is being
-    tested.
-  - Visual corruption in some scenes (#66), running dust drawn as black squares on some AMD cards (#103), effects
-    still missing a shader (#104), graphics glitches with Intel graphics on Linux (#98).
-  - Low frame rate in Wooded Kingdom on some PCs (#75), and the death screen disappearing (#114).
-  - Steam Deck: portable-mode UI scaling (#100).
-- **Frame rates above 60** aren't fully smooth yet: the game itself updates 60 times a second, and on 1.4.1 only
-  the frames are drawn faster, so motion looks like 60. The busiest places (New Donk City seen from high up, riding its
-  power lines) can drop frames on any PC. Painting transitions play at 60 FPS on purpose.
-- **Draw distance > Very high** is heavy: in New Donk City it halved the frame rate on a fast PC. High costs almost
-  nothing.
-- **Version 1.4.1** is newer in this port than 1.0.0 and less tested.
-- **A short stutter can still happen** the first time a rare effect is drawn whose pipeline state nobody has recorded
-  yet. It's prepared then and kept for next time.
-- **Online features** of the game (anything that needs Nintendo's servers) don't work.
-- **Code mods** (exefs patches, IPS / pchtxt, online mods) can't be used: the game code is rebuilt from the original.
-  RomFS mods work.
-- **Windows Defender** may flag the new, unsigned program by its machine-learning guess (a `!ml` detection) - it
-  reads game files, builds code and starts helper programs, which looks unusual. Please report it as a false positive at
-  https://www.microsoft.com/wdsi/filesubmission and open an issue with the detection name.
-- **Linux and Steam Deck are experimental**: less tested than Windows ([docs/linux.md](docs/linux.md)). A Vulkan 1.3
-  GPU is recommended everywhere; Vulkan 1.2 support is new and experimental.
-- Graphics glitches can show up in places nobody has tested yet - please report them with a screenshot.
-
-## Reporting a problem
-
-Open an [issue](../../issues) with:
-
-- what happened and where in the game (a screenshot helps),
-- your game version (1.0.0 or 1.4.1), Windows version, CPU and GPU,
-- the log, `SuperOdysseyRecomp.log`, from the install folder (it doesn't contain any game files),
-- after a crash, the **crash report**: the error box has a **Copy crash report** button. The report starts with a
-  summary (what happened, where, the stage, your settings) that usually tells us what to fix.
-
-For a graphics glitch, pressing **F9** where it happens saves the frame's details into the log, which helps a lot.
-
-## What you need
-
-- Windows 10 / 11 (x64), a 64-bit CPU - AVX2 (Intel Haswell / AMD Zen or newer) recommended; older CPUs without AVX2
-  (Intel Sandy / Ivy Bridge and earlier) are supported but slower - a GPU with Vulkan 1.3
-  (1.2 is experimental) and an up-to-date driver
-- 8 GB RAM (16 GB recommended; 8 GB laptops with integrated graphics can run out of graphics memory for now, #120),
-  about 12 GB free disk space
-- The extracted `exefs` and `romfs` folders of your own Super Mario Odyssey (1.0.0, or 1.4.1 with the update applied)
-
-## Settings
-
-Open the menu with **F1** or **F8** (controller: Home / Guide button, or Back + Start). **Esc** pauses the game like a
-native PC game; its **Options > PC Settings** has every setting too, on pages the game draws itself. In the F1 menu the categories are tabs
-along the top: L / R (Q / E) switch them from anywhere, Down / A goes into the page, B / Esc comes back. Left / Right
-change the selected option. In game, the right side shows the game itself as you change settings, and below it what
-the selected option does and what is recommended. The bar at the bottom shows what your buttons do.
-
-- **Display**: windowed, borderless or exclusive fullscreen, display resolution, VSync, aspect ratio, narrow picture
-  view, console mode, dynamic resolution
-- **Graphics**: internal resolution, anti-aliasing, upscaling and frame generation, texture filtering and detail,
-  shadow quality, bloom quality, draw distance, smooth gradients, sharper HUD and menus
-- **Performance**: early frame hand-off, multithreaded rendering, frame rate (60 to 240 FPS or Match display),
-  Discord activity, shader preparation, memory use
-- **Overlay**: the FPS counter, and the performance overlay with what it shows, where and how large
-- **Audio**: volume, stereo or 5.1, reverb, movie audio, mute in background
-- **Controls**: motion controls (gyro sensitivity, inversion, calibration, shake button), vibration, stick deadzone
-  and speed, mouse camera, mouse in menus, button prompts, key and button rebinding
-- **Language**, **Mods** (RomFS mods on and off), **Updates**
-
-## Controls
+Open **Options > PC Settings** in the game or the full menu with **F1** / **F8** (controller: Home / Guide button, or Back
++ Start). **Esc** pauses like a native PC game and goes back in the game's menus. In the F1 menu: **L / R** (Q / E) switch
+top tabs, Down / A enters a page, B / Esc goes back, Left / Right changes a value; the right side shows the live game
+picture and the selected option's description and recommendation. Categories: **Display**, **Graphics**, **Performance**,
+**Overlay**, **Audio**, **Controls**, **Language**, **Mods**, **Updates**; PC Settings adds **Buttons and keys**,
+**System** and **Mods & Online**.
 
 | Switch | Keyboard | Controller |
 |---|---|---|
 | Left stick | W A S D | left stick |
 | Right stick (camera) | mouse, or Num 8 / 4 / 5 / 6 | right stick |
 | A / B / X / Y | K / J / L / I | by position (east = A, south = B) |
-| L / R, ZL / ZR | Q / E, 1 / 3 | shoulder buttons / triggers |
+| L / R, ZL / ZR | Q / E, 1 / 3 | shoulder / triggers |
 | + / - | Enter / Backspace | Start / Back |
 | Stick clicks | F / Num 0 | stick clicks |
 | D-pad | arrow keys | d-pad |
 
-Fullscreen: F11 or Alt+Enter. Everything can be rebound in the menu.
+Fullscreen is **F11** or **Alt+Enter**; everything can be rebound in **Controls**. The mouse turns the camera while you
+play and stays in the window until you open the menu (**Esc**) or switch away; sensitivity, invert and off are in
+Controls. With keyboard controls every key is all or nothing, so Mario runs - hold **Left Shift** to walk (30% stick) or
+change Walk modifier settings.
 
-The mouse turns the camera while you play: the pointer stays in the window until you open the menu (Esc) or switch to
-another window. Sensitivity, invert up / down, or switching it off: menu > Controls > Mouse.
+**Motion and haptics:** gyro works with PlayStation, Switch, Joy-Con, 8BitDo and the Steam Deck's own gyro (also with
+Steam Input on; leave gyro unmapped in Steam's layout) or a DSU server, with sensitivity, inversion, calibration, a
+**Shake button**, Two Joy-Cons controller type for the down throw, and a virtual **amiibo** figure. **DualSense HD haptics**
+(Windows, #247) need the official [RenHDrum 0.7.2 DLL](https://github.com/trzz1214/RenHDrum/releases/tag/v0.7.2) beside
+`SuperOdysseyRecomp.exe` and a DualSense / DualSense Edge as Mario's controller (USB or Bluetooth; use it directly if
+Steam Input presents a virtual pad); vibration strength is 25-100%, standard SDL rumble is the fallback
+(`ODYSSEY_RENHDRUM=0`). **Switch 2 controllers** (Pro Controller 2, Joy-Con 2) over Bluetooth on Windows: turn on
+**Controls > Switch 2 controllers**, restart, hold Sync until the lights sweep; don't pair them in Windows Bluetooth.
+A left and right Joy-Con 2 pair is one controller; see `runtime/switch2_proto.h` for the map.
 
-With a keyboard every key is all or nothing, so Mario can only run. To walk in small steps hold **Left Shift**: it limits
-the left stick to 30% of a full push. In menu > Controls you can set the *Walk speed*, change the key or give the *Walk
-modifier* a controller button, and set *Walk modifier mode* to *Hold to run*: Mario then walks by default and the key
-lets him run.
+## Files and saves
 
-The game's button icons follow what you play with: after a key press or mouse movement they show the keys you bound
-(WASD for moving, a mouse for the camera), after a controller press that controller's own buttons: Xbox (A B X Y,
-LB / RB / LT / RT), PlayStation (cross circle square triangle, L1 / R1 / L2 / R2) or the Switch's. With two controllers
-connected, the one you press a button on takes over. Menu > Controls > *Button prompts* can fix them to one style.
+The program folder holds the program; the install folder (same unless you choose another) holds `extracted\` (your game
+data plus `odyssey_game.dll`), `save\`, `cache\` (compiled shaders and pipelines), `settings.ini`,
+`SuperOdysseyRecomp.log`, `screenshots\`, and `mods\` (optional RomFS mods in `mods\<Mod name>\romfs\...`; Atmosphere
+layout works too). Never share `extracted\` or anything built from it - it's Nintendo's game.
 
-Motion controls (shake to throw Cappy at a target, motion aiming, looking through binoculars, and the game's other
-motion moves) use the controller's gyro and accelerometer: PlayStation, Switch Pro, Joy-Con, 8BitDo and the Steam
-Deck's own. On the Deck it works with Steam Input on; leave the gyro unmapped in Steam's controller layout so Steam
-doesn't also move the camera with it. Menu > Controls has the gyro's sensitivity, inversion and calibration, a
-**Shake button** (throw Cappy with a button instead of shaking) and *Motion controls* to turn them off.
+**Brazilian Portuguese fan translation:** the separately obtained JumpManClub Brasil v1.1 RomFS mod is selected with
+**Controls > System language > Português (Brasil)** and uses the game's US English slot; see [docs/PT-BR.md](docs/PT-BR.md)
+for installation, limits and credits. Nothing is bundled and nothing downloads without confirmation.
 
-**DualSense HD haptics** on Windows (#247): put the official [RenHDrum 0.7.2 DLL](https://github.com/trzz1214/RenHDrum/releases/tag/v0.7.2)
-beside `SuperOdysseyRecomp.exe` and make the DualSense or DualSense Edge Mario's controller. Connect directly by
-USB (Windows must expose its four-channel audio output) or pair it in Windows over Bluetooth. The game feeds its
-original left/right HD Rumble bands to RenHDrum. Use **Controls > Vibration strength** to adjust intensity
-from 25% to 100%, or turn **Vibration** off. Standard SDL rumble is available when the DLL or the haptics
-transport is unavailable. To force standard rumble, start with `ODYSSEY_RENHDRUM=0`. If Steam Input or another
-controller mapper presents a virtual pad, use the controller directly so the game can see the physical DualSense.
-HD rumble by [RenHDrum (Three-Dola)](https://github.com/trzz1214/RenHDrum).
+## Report a problem
 
-**Switch 2 controllers** (Pro Controller 2, Joy-Con 2) over Bluetooth, on Windows: turn on menu > Controls >
-*Switch 2 controllers (Bluetooth)* (`switch2 = 1` in settings.ini) and start the game again. Then hold the small Sync
-button on the controller until its lights sweep: the log says `Pro Controller 2 ... paired with this PC`, and from then
-on any button reconnects it. Don't pair it in Windows' Bluetooth settings - the game connects it itself, no other
-program needed (close bridge programs such as DS4Windows or Steam if it isn't found). Buttons, sticks with the
-controller's own calibration, the gyro and accelerometer, player lights and the game's **HD rumble** (both bands'
-amplitude and frequency, each side to its own grip) work. A left and a right Joy-Con 2 connected together are one
-controller. `switch2 = 2` also logs every Bluetooth LE device it sees, for a report when one isn't found;
-`ODYSSEY_SWITCH2_MAP` overrides the motion axes (see `runtime/switch2_proto.h`). Over USB SDL drives them only when it
-is built with libusb, which the MSYS2 and upstream Windows builds aren't.
+Open an [issue](../../issues) with what happened and where (a screenshot or short clip helps), your game version (1.0.0
+or 1.4.1), port version, OS, CPU, GPU and driver, and `SuperOdysseyRecomp.log` from the install folder (it contains no
+game files). After a crash, use **Copy crash report** in the error box (summary, place, stage, settings); for a graphics
+glitch press **F9** where it happens to save the frame's details into the log. A save from just before the problem helps.
 
-## Files
+## Known issues
 
-The program folder holds the program; the install folder (the same one unless you chose another) holds:
-
-- `extracted\` - your game data as the installer wrote it and the game code built from it (`odyssey_game.dll`)
-- `save\` - your saves, `cache\` - compiled shaders, `settings.ini` - settings, `SuperOdysseyRecomp.log` - the log
-- `mods\` - optional RomFS mods, each in its own folder (`mods\<Mod name>\romfs\...`; the Atmosphere layout works too)
-
-Never share `extracted\` or anything built from it: it's Nintendo's game.
-
-### Brazilian Portuguese fan translation
-
-The separately obtained **JumpManClub Brasil v1.1** RomFS mod can be selected
-with **Controls > System language > Português (Brasil)**. It uses the game's
-US English slot, and the menu reports whether the complete known package is
-enabled without conflicting files. See [installation, limitations and credits](docs/PT-BR.md).
-If the translation is missing, selecting the language offers to download and install
-the official package. Confirm the installation, then restart when prompted.
-No translation files are bundled; no download starts without confirmation.
+- **Preview quality**: glitches can appear in untested places; report them with a screenshot.
+- **Above 60 FPS** is less smooth than 60 for now: game logic updates 60 times a second and on 1.4.1 only drawn frames go
+  faster; the busiest views (New Donk City from high up) can drop frames on any PC; painting transitions play at 60.
+- **Rare first-use hitch** from an unseen effect building once; **Draw distance > Very high** is heavy (halved the frame
+  rate in New Donk City on a fast PC; High costs little).
+- **AMD / Intel**: running dust as black squares on some AMD cards (#103); older Intel integrated graphics limits
+  (Vulkan 1.3 recommended; Intel guarded writes opt-in and untested); #330/#331 AMD `dispatch_compute` crashes are
+  addressed in 1.4.12 but not confirmed on those cards.
+- **Online features** needing Nintendo's servers don't work; **code mods** (exefs patches, IPS/pchtxt, online mods) can't
+  work because game code is rebuilt from the original - RomFS mods work, SMOO-Plus on 1.0.0. **1.4.1** is newer and less
+  tested than 1.0.0.
+- **Linux / Steam Deck are experimental** and less tested than Windows (Vulkan 1.3 recommended, 1.2 experimental);
+  **macOS** is experimental and untested by the maintainer.
+- **Windows Defender** may flag the unsigned program by its ML guess (`!ml`); report it at
+  https://www.microsoft.com/wdsi/filesubmission and open an issue with the detection name.
 
 ## Building from source
 
-Needs MSYS2 (UCRT64: clang, SDL3, FFmpeg, shaderc, Python) - `tools\setup_windows.ps1` installs them. See
-[docs/BUILD-windows.md](docs/BUILD-windows.md).
+Windows needs MSYS2 UCRT64 (clang, SDL3, FFmpeg, shaderc, Python): `tools\setup_windows.ps1` installs them, and
+[docs/BUILD-windows.md](docs/BUILD-windows.md) has details. Linux builds the AppImage in Ubuntu 22.04 containers
+(`tools/linux/`, `make appimage`); macOS uses `.github/workflows/macos-build.yml`.
 
-1. Put your extracted game folders into `extracted\` (`extracted\exefs\`, `extracted\romfs\`), or start the built
-   program and let its installer copy them there.
+1. Put your extracted `exefs\` and `romfs\` into `extracted\`, or let the built program's installer copy them.
 2. From an MSYS2 UCRT64 shell in this folder:
 
        make gen        # recompile the game from extracted/exefs into generated/
-       make -j16       # build/SuperOdysseyRecomp.exe and the game code, build/odyssey_game.dll
+       make -j16       # build/SuperOdysseyRecomp.exe and build/odyssey_game.dll
        make dlls       # copy SDL3 / FFmpeg / shaderc DLLs next to the exe
 
-3. A release: `make deps-windows` (an LGPL-only FFmpeg), `make gen-helper`, `tools/fetch_zig.sh`, then `make dist`.
-   The zip holds no game code.
+3. A release: `make deps-windows` (LGPL-only FFmpeg), `make gen-helper`, `tools/fetch_zig.sh`, then `make dist`. The
+   zip contains no game code. Debugging switches are `ODYSSEY_*` environment variables, documented where read.
 
-## How it works
+## How this was made
 
-- `tools/` - the recompiler (Python): `gen.py` lifts every function of the game's NSO modules to C (`lifter.py`);
-  `odyssey_patches.py` holds the few game-specific patches for 1.0.0 and 1.4.1.
-- `runtime/` - the program: module loader, a small Horizon kernel, IPC services, HLE of SDK functions, NVN on Vulkan
-  with a Maxwell shader translator (`runtime/nvn`), movies with FFmpeg, the menu (Dear ImGui), the installer
-  (`runtime/ui/setup.mm`), the game code build (`runtime/gamebuild.c`) and the updater (`runtime/updater.c`).
-- Debugging tools are environment variables (`ODYSSEY_*`), documented where they're read.
+**AI writes the code; the maintainer directs and tests it.** Nearly all of it was written by **Claude** (Anthropic,
+through Claude Code): the recompiler patches, runtime, Vulkan renderer, installer, Linux version and release pipeline.
+OpenAI **Codex** contributed runtime fixes and features; **DeepSeek V4.1 Flash** did recent performance passes,
+including the Windows guarded writes and low-end work in 1.4.12; contributors under [Credits](#credits) added their
+parts. The maintainer, [Simon3Sarkis](https://github.com/Simon3Sarkis), doesn't write code: they decide what gets worked
+on and shipped, test every build on their PC and a Steam Deck on both game versions, play through the game to find and
+reproduce bugs, and run issues and releases. Bug reports are handled the same way: the maintainer tests, an AI writes
+the fix.
 
-## Who made this
-
-**The code of this port was written by AI, not by the maintainer.** Nearly all of it was written by **Claude**
-(Anthropic's AI model, working through Claude Code): the recompiler's patches, the runtime, the Vulkan renderer, the
-installer, the Linux version and the release pipeline. OpenAI's **Codex** contributed a number of fixes and features.
-
-The maintainer, [Simon3Sarkis](https://github.com/Simon3Sarkis), hasn't written the code. What they do:
-
-- decide what gets worked on and in what order, and what's good enough to ship
-- test every build on their own PC and a Steam Deck, on both game versions, before anything is released
-- play through the game to find bugs, reproduce what players report, and compare the port with the Switch version
-- run the project: the issues, the replies to players, the releases
-
-Bug reports are read and worked on the same way: the maintainer tests, and Claude writes the fix.
+**The prompt the agents use** is the repository's own instruction set: every agent starts with [AGENTS.md](AGENTS.md)
+(or [CLAUDE.md](CLAUDE.md)), which points to [docs/AI-HANDOFF.md](docs/AI-HANDOFF.md). That brief holds the owner's
+goals and current state, priorities, the build/test loop (including the fast Steam Deck loop, `tools/deck_dev.sh`), and
+the rules: measure first; one change behind one switch; test on copies only and never touch the owner's real install or
+saves; report real numbers, not guesses; never push, publish or comment without the owner's say-so. Changes are made in
+separate checkouts and brought over by hand. See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports and pull requests.
 
 ## Credits
 
-- **Power Moon Recomp** by its contributors - the Super Mario Odyssey port this project continues (MIT license); its
-  original repository is no longer online.
-- **[LAS Recomp](https://github.com/peiikai/LASRecomp)** by Peiikai and its contributors - the static recompiler,
-  runtime and renderer Power Moon Recomp is built on, and the frame interpolation (MIT license).
-- **[Odyssey Recomp](https://github.com/rwwo8/OdysseyRecomp)** by its contributors - another Power Moon based port of the
-  game (MIT license): its list of the shaders drawn in a run through all 197 stages (`known_programs.txt`, merged with
-  ours) and its approach of compiling only those, plus the effects, before the first start. Thanks to Eggtooth for the
-  side-by-side measurements that pointed to it ([#94](https://github.com/Simon3Sarkis/super-odyssey-pc-recomp/issues/94)).
-- **[PrimeRecomp](https://github.com/gminustwo/primerecomp)** by its contributors - the GPU ASTC texture decoder
-  (`runtime/nvn/vulkan/astc_gpu.c`) and its GPU scratch memory (MIT license).
-- **[MacNativeGames](https://github.com/ly05010419/MacNativeGames)** - the game package reading code `runtime/nxpkg.c`
-  is ported from (MIT license, `tools/vendor/macnativegames`), and
-  **[TotK PC Recomp](https://github.com/valentderah/totk-pc-recomp)**'s hactool build script (`tools/build_hactool.py`,
-  MIT) used for checking
-- **[Savage Wind Recomp](https://github.com/Revivedx/SavageWindRecomp)** by Revivedx and its contributors - how the
-  motion sensor's orientation is handed to the game, which fixed gyro aiming through binoculars (#53) (MIT license).
-- **[mkw-recomp](https://github.com/adriadam10/mkw-recomp)** by Adrià - the Switch 2 controller support over
-  Bluetooth LE (`runtime/switch2*.c`, `switch2*.h`; its protocol header from seedds/mkw-neo), as carried over and given
-  the game's HD rumble in dkb-pc-recomp (MIT license). The Pro Controller 2's motion axes follow SDL's Switch 2 driver
-  (`SDL_hidapi_switch2.c`, zlib).
-- **Rekarina** - the settings menu's layout (tabs along the top, a live picture beside the options) was inspired by
-  its menu; no code or artwork from it is used.
-- [OdysseyDecomp](https://github.com/MonsterDruide1/OdysseyDecomp) - names and structure of the game's code, used for
-  reading and debugging (no code from it is in this repository)
-- [Switchbrew](https://switchbrew.org) and [envytools](https://github.com/envytools/envytools) - documentation of the
-  Switch's system interfaces and the Maxwell GPU
-- An MIT-licensed open-source project's audio renderer and shader instruction decoders (`third_party/ryujinx/LICENSE.txt`)
-- Libraries: [SDL 3](https://libsdl.org) (zlib), [FFmpeg](https://ffmpeg.org) (LGPL, linked dynamically),
-  [Dear ImGui](https://github.com/ocornut/imgui) (MIT), [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) (MIT),
+- **Power Moon Recomp** contributors - the Super Mario Odyssey port this project continues (MIT; original repository no
+  longer online). **[LAS Recomp](https://github.com/peiikai/LASRecomp)** by Peiikai and contributors - the static
+  recompiler, runtime, renderer and frame interpolation it is built on (MIT).
+- **[Odyssey Recomp](https://github.com/rwwo8/OdysseyRecomp)** contributors - the drawn-shader list
+  (`known_programs.txt`, merged with ours) and compiling only drawn shaders and effects before first start; thanks to
+  Eggtooth for the measurements in [#94](https://github.com/Simon3Sarkis/super-odyssey-pc-recomp/issues/94).
+  **[PrimeRecomp](https://github.com/gminustwo/primerecomp)** - GPU ASTC decoder (`runtime/nvn/vulkan/astc_gpu.c`) and
+  scratch memory (MIT). **[MacNativeGames](https://github.com/ly05010419/MacNativeGames)** - package reading (MIT,
+  `tools/vendor/macnativegames`); **[TotK PC Recomp](https://github.com/valentderah/totk-pc-recomp)** - hactool build
+  script.
+- **[Savage Wind Recomp](https://github.com/Revivedx/SavageWindRecomp)** by Revivedx and contributors - motion sensor
+  orientation for binocular gyro aiming (#53, MIT). **[mkw-recomp](https://github.com/adriadam10/mkw-recomp)** by
+  adriadam10 - Switch 2 controller Bluetooth LE support (`runtime/switch2*`, MIT, carried into dkb-pc-recomp with HD
+  rumble); SDL's Switch 2 driver for the motion axes (zlib). **Rekarina** - the settings menu layout (top tabs, live
+  picture) inspired its menu; no code or artwork used. **[OdysseyDecomp](https://github.com/MonsterDruide1/OdysseyDecomp)**
+  - names and structure of the game's code for debugging (no code included). **[Switchbrew](https://switchbrew.org)** and
+  **[envytools](https://github.com/envytools/envytools)** - Switch interfaces and Maxwell documentation.
+- An MIT-licensed open-source project's audio renderer and shader instruction decoders
+  (`third_party/ryujinx/LICENSE.txt`). Libraries: [SDL 3](https://libsdl.org) (zlib), [FFmpeg](https://ffmpeg.org) (LGPL,
+  dynamic), [Dear ImGui](https://github.com/ocornut/imgui) (MIT),
+  [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) (MIT),
   [shaderc](https://github.com/google/shaderc) (Apache 2.0), [SMAA](https://github.com/iryoku/smaa) (MIT),
-  [AMD FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (MIT), the [Roboto](https://github.com/googlefonts/roboto)
-  font (Apache 2.0), NVIDIA DLSS (NVIDIA RTX SDK license)
-- In the release, to build the game code on your PC: [Zig](https://ziglang.org) (MIT) with LLVM / Clang / LLD (Apache
-  2.0 with LLVM exception) and MinGW-w64 headers; the generator runs on [Python](https://www.python.org) (PSF license)
-  with [Capstone](https://www.capstone-engine.org) (BSD), [Unicorn](https://www.unicorn-engine.org) (GPL 2.0) and
-  [LZ4](https://github.com/python-lz4/python-lz4) (BSD). The release carries every licence in `licenses/`.
-
-The installer's pixel-art background and the icon are original artwork made for this project.
-
-## Contributing
-
-Bug reports, logs and pull requests are welcome - see [Reporting a problem](#reporting-a-problem) for what a report
-needs. Every pull request is checked line by line for anything harmful, then built and played on **Windows and a
-Steam Deck** before it is merged; nothing from a contributor ships untested. Never include or link game files.
-
-**Contributors**
-
-- **[galaxyhf](https://github.com/galaxyhf) (Caio Silva)** - Brazilian Portuguese: the localization support, the
-  Language tab and the fan translation's installer (#49, #56, #58); **Discord activity** and the fix for game
-  folders with accents in their path on Windows (#78); **the mouse in the game's own menus** - click, wheel and
-  pointer (#86).
-- **zzzarathustra-dev** - shaders precompiled before the first start and the first Steam Deck defaults (0.2.1).
-- **Codex** (OpenAI) - fixes and features across the runtime (see [Who made this](#who-made-this)).
-- Everyone who reported a bug with logs, crash reports, screenshots, videos and saves: most fixes started there -
-  the painting crash was found from two players' reports (#72, #85), the frame generation crash from one log (#77),
-  the long-session crash from one report (#113), the reversed binocular gyro from a player's video (#53), and several
-  reports came with their own investigation (#94, #120, #121). Thank you - keep them coming.
-
-## What we measured and fixed
-
-Versions 0.4.3 to 0.4.5 came out of measuring the port on the maintainer's PC and a Steam Deck, and from players'
-logs. This is what was found, what was changed and how it was checked. **The numbers are from one PC** (Windows 11,
-RTX 4090, Ryzen 9 9950X3D, 96 GB of RAM) unless a line says Steam Deck; other PCs will show other numbers, and AMD
-and Intel graphics cards were not measured.
-
-### How it was measured
-
-Nothing here was judged by feel alone. The tools are in the source, as `ODYSSEY_*` environment variables:
-
-- **A ride recorded once, replayed exactly.** The maintainer played the part that went wrong (the power lines in New
-  Donk City; a walk past characters where the sound crackled) once with `ODYSSEY_INPUT_RECORD`. It stores what the
-  controller, keyboard and mouse give the game, keyed to the stage's gameplay ticks, so `ODYSSEY_INPUT_REPLAY` plays
-  the same route again at any frame rate, before and after a change (`runtime/hle/input.c`).
-- **A fixed route through six kingdoms** at 120 FPS, scripted, for memory and hitches.
-- **The slow-frame log and a sampling profiler** (`ODYSSEY_LOG_SLOW_FRAMES`, `ODYSSEY_VK_PROF`): every frame over a
-  limit with where its time went, and which functions the busy threads were in.
-- **The mixer's sound written to a file** (`ODYSSEY_AUDIO_WAV`), the sound before it reaches the sound device, and a
-  log of where each voice's signal jumps (`ODYSSEY_AUDIO_CLICKS`).
-- **Screenshots of the window** at a set frame, for anything that is about the picture.
-- Every release is built by GitHub, and that build itself is played on Windows and started on a Steam Deck before it
-  is published (`tools/release.sh`).
-
-### Memory and shaders (0.4.3)
-
-- **RAM:** on the six-kingdom route the game went from 14.7 GB at the start and 15.6 GB at the end to 5.8 GB and
-  6.6 GB, at the same frame rate. The largest part was on NVIDIA: its driver held far more memory for shader
-  libraries created from saved pipeline binaries than for the same libraries from a normal pipeline cache.
-- **First start:** only the shaders the game draws, the effects and the compute shaders are prepared up front (98 s
-  before, 44 s after; on a Steam Deck about 6 minutes before, a little over 3 after).
-- **Shader cache on disk:** one compressed file instead of tens of thousands (2.2 GB before, under 0.7 GB after).
-- The shader list and the idea of compiling only what is drawn come from
-  [Odyssey Recomp](https://github.com/rwwo8/OdysseyRecomp); Eggtooth's side-by-side measurements in #94 pointed to it.
-
-### Stutter in heavy views (0.4.4)
-
-- **New Donk City's power lines:** two costs in the port's own code grew with every command list the game records,
-  and this view records many. On the recorded ride at 60 FPS, frames longer than 17 ms went from 73 to between 7
-  and 18 per ride. At 120 FPS that ride still drops frames, and one long frame in 2 of 7 replays is unexplained.
-- **Tried and not kept:** dropping to 60 FPS in such views (it felt worse than the stutter), and reusing shadow maps
-  between the frames of one game tick (see Shadows).
-
-### Shadows
-
-- **Stair-stepped shadow edges (#66):** compared on NVIDIA and AMD graphics, these are the game's own shadow map,
-  which is low resolution on the Switch too; sharpening (FSR sharpness, CAS) makes the steps stand out.
-  **Graphics > Shadow quality** at 2x or 4x softens them. Nothing in the port's drawing of shadows was changed.
-- **Shadow maps reused above 60 FPS:** above 60 the game draws its shadow maps again for every extra frame. Keeping
-  them from the tick's first frame saves that work, but a shadow could lag a moving object by a frame. It is in the
-  source, off (`ODYSSEY_SHADOW_REUSE=1`), because the maintainer did not want any risk to the picture.
-
-### Picture (0.4.4)
-
-- **Ultrawide (#93):** "21:9" is 2.37:1 in the port and a 3840x1600 screen is 2.40:1, which left thin bars and a
-  lower resolution. A chosen shape within 3% of the window's now fills the window.
-- **16:10 (Steam Deck):** the dark bands behind button hints and tutorial text stopped short of the screen's edge;
-  they now reach it. Checked at 1280x800 on the PC.
-- **Sharper HUD and menus:** the game's HUD artwork is made for 720 lines and looked soft enlarged. On screens of 900
-  lines and more it is sharpened, more on bigger screens, without adding outlines. It makes edges crisper, not more
-  detailed, and can be turned off in **Graphics**.
-
-### Sound (0.4.5)
-
-- **Crackling near characters (#97):** the maintainer recorded a walk through New Donk City, the Odyssey and the Cap
-  Kingdom with the sound written to a file. The clicks were in the mixed sound itself, not gaps at the sound device.
-  Every new sound played its first 5 ms at the volume left behind by the last sound in the same slot, so a quiet,
-  distant footstep could start at a loud nearby sound's volume. In about 100 seconds of the replayed walk that
-  happened 425 times, with 138 isolated ticks in the output; with a new sound starting at its own volume, as on the
-  console, there were none, and the maintainer confirmed it by ear in stereo and 5.1.
-- Not listened to on a Steam Deck. Crackling from a busy PC (the sound device running dry) is a different cause.
-
-### Shaders, CPU and the Steam Deck (0.5.0 - 0.5.3)
-
-- **Shader stutter after updates:** the saved shader translations were labelled with the build's time, so every new
-  version threw them away and the first kingdom translated thousands of shaders while playing. They are now labelled
-  with the translator's own source, and the shipped pipeline seed is checked against each release before it goes out.
-- **Native file unpacking:** the game unpacks its compressed files (Yaz0) with recompiled code on a worker thread;
-  that function now runs as native code, which took most of the CPU cost out of the drops right after a kingdom loads.
-- **Steam Deck hitches:** with 8 CPU threads or fewer the port now runs 2 shader workers and 1 translator instead of
-  4 + 2, so they no longer starve the game's main thread; in the bench walk no frame went over 50 ms.
-- **Draw distance:** measured in New Donk City at a 120 FPS target - Switch 119 FPS, High 120, Very high 55-61, with
-  the time spent in the game's own updates of faraway objects (CPU), not in the graphics card. The menu now says so.
-- **Gyro through binoculars (#53):** the motion sensor's orientation was handed to the game the wrong way round (the
-  inverse rotation); handed over as Savage Wind Recomp does, both directions are right on a Steam Deck.
-
-### Still open
-
-- Frame drops above 60 FPS in the busiest views, and how much CPU the port uses on a Steam Deck.
-- The time from starting the program to the game's first frame (about 7 seconds on the test PC, not broken down yet).
-- Everything in [Known issues](#known-issues).
+  [AMD FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (MIT), [Roboto](https://github.com/googlefonts/roboto)
+  (Apache 2.0), NVIDIA DLSS (NVIDIA RTX SDK license). In the release: [Zig](https://ziglang.org) (MIT) with
+  LLVM/Clang/LLD (Apache 2.0 with LLVM exception), MinGW-w64 headers, [Python](https://www.python.org) (PSF) with
+  [Capstone](https://www.capstone-engine.org) (BSD), [Unicorn](https://www.unicorn-engine.org) (GPL 2.0) and
+  [LZ4](https://github.com/python-lz4/python-lz4) (BSD); all licenses are in `licenses/`.
+- **Contributors:** **[galaxyhf](https://github.com/galaxyhf) (Caio Silva)** - Brazilian Portuguese localization and
+  installer, Discord activity, accented Windows paths (#78), mouse in the game's menus (#86); **zzzarathustra-dev** -
+  shader precompilation and first Steam Deck defaults; **Codex** (OpenAI) - runtime fixes and features; and everyone who
+  sent logs, crash reports, saves, screenshots and videos. The installer's pixel-art background and icon are original
+  artwork made for this project.
 
 ## For other recomp projects
 
-What went wrong here and what fixed it is written up so others don't have to find it twice:
+What went wrong and what fixed it: [Engineering notes](docs/ENGINEERING-NOTES.md) (testing, crashes, memory, pictures,
+sound, shader stutter and Steam Deck 60 FPS) and [Performance techniques](docs/OPTIMIZATIONS.md) (frame pacing, not
+waiting for the GPU, shader preparation, high frame rates, HUD after upscaling, screen shapes - each with measurements).
+The code is MIT licensed: take what helps.
 
-- **[Engineering notes](docs/ENGINEERING-NOTES.md)**: how we test (scripted runs, old and new behaviour back to
-  back, release builds tested before they're published), the crashes we hit above 60 FPS, with frame generation and
-  on quit, the memory growth, the sound crackling, the ways our own tests misled us - and how the shader stutter was
-  solved and the Steam Deck reached 60 FPS.
-- **[Performance techniques](docs/OPTIMIZATIONS.md)**: frame pacing, not waiting for the GPU, shader preparation,
-  native high frame rates, the HUD after upscaling, any screen shape - each with how it was measured.
+## Legal and license
 
-The code they point to is MIT licensed: take what helps.
+Fan project; not affiliated with, endorsed by or sponsored by Nintendo. *Super Mario Odyssey* and *Nintendo Switch* are
+trademarks of Nintendo. No game files, code, assets or fonts are in this repo or its releases; nothing built from your
+game files (`extracted/`, `generated/`, `odyssey_game.dll`) may be shared. You must provide the extracted files of your
+own legally obtained copy.
 
-## Legal
-
-This is a fan project. It is not affiliated with, endorsed by or sponsored by Nintendo. *Super Mario Odyssey* and
-*Nintendo Switch* are trademarks of Nintendo. No game files, game code, assets or fonts are included in this
-repository or its releases, and nothing built from your game files (`extracted/`, `generated/`, `odyssey_game.dll`)
-may be shared. You must provide the extracted files of your own legally obtained copy of the game.
-
-## License
-
-The code of this repository is under the [MIT License](LICENSE) (it keeps LAS Recomp's and Power Moon Recomp's
-copyright notices). Third-party components keep their own licenses (above, and in `third_party/`). The license covers
-this project's code only - it grants nothing for Nintendo's game.
+This repository's code is under the [MIT License](LICENSE) (keeping LAS Recomp's and Power Moon Recomp's notices);
+third-party components keep their own licenses (above and `third_party/`). This covers this project's code only and
+grants nothing for Nintendo's game.

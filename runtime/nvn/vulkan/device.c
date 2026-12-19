@@ -219,12 +219,23 @@ static int gpu_score(uint32_t i, const VkPhysicalDeviceProperties *p) {
     return base + (p->apiVersion >= VK_API_VERSION_1_3 ? 3 : 0);
 }
 
+static uint64_t device_local_bytes(VkPhysicalDevice pd) {
+    VkPhysicalDeviceMemoryProperties mp;
+    vkGetPhysicalDeviceMemoryProperties(pd, &mp);
+    uint64_t n = 0;
+    for (uint32_t h = 0; h < mp.memoryHeapCount; h++)
+        if (mp.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) n += mp.memoryHeaps[h].size;
+    return n;
+}
+
 // Cached best Vulkan 1.3 physical device properties across pre-device boot probes (Streamline, low-end detection,
 // shader preparation identity) so startup creates at most one throwaway VkInstance instead of three.
+static uint64_t g_probe_vram;
 static bool probe_best_gpu(VkPhysicalDeviceProperties *out) {
     if (g_vk.props.vendorID) { *out = g_vk.props; return true; }
     static bool probed, valid;
     static VkPhysicalDeviceProperties cached;
+    uint64_t cached_vram = 0;
     static char cached_gpu[sizeof g_settings.gpu];
     static char cached_env[32];
     const char *env = getenv("ODYSSEY_GPU");
@@ -233,6 +244,7 @@ static bool probe_best_gpu(VkPhysicalDeviceProperties *out) {
         probed = true;
         valid = false;
         memset(&cached, 0, sizeof cached);
+        cached_vram = 0;
         snprintf(cached_gpu, sizeof cached_gpu, "%s", g_settings.gpu);
         snprintf(cached_env, sizeof cached_env, "%s", env);
         VkApplicationInfo ai = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = inst_api_version()};
@@ -249,10 +261,11 @@ static bool probe_best_gpu(VkPhysicalDeviceProperties *out) {
                 VkPhysicalDeviceProperties p;
                 vkGetPhysicalDeviceProperties(pd[i], &p);
                 int sc = gpu_score(i, &p);
-                if (sc > best) best = sc, cached = p, valid = true;
+                if (sc > best) best = sc, cached = p, cached_vram = device_local_bytes(pd[i]), valid = true;
             }
             vkDestroyInstance(inst, NULL);
         }
+        g_probe_vram = cached_vram;
     }
     if (valid) *out = cached;
     return valid;
@@ -270,6 +283,14 @@ static bool chosen_gpu_is_nvidia(void) {
 int vk_first_start_gpu_type(void) {
     VkPhysicalDeviceProperties p;
     return probe_best_gpu(&p) ? (int)p.deviceType : -1;
+}
+// (the chosen card's device-local memory in MB: a weak discrete card, e.g. a 2 GB laptop GPU, gets the low-end
+// first start too - settings.c settings_low_end)
+unsigned long long vk_first_start_gpu_vram_mb(void) {
+    if (g_vk.props.vendorID && g_vk.phys) return device_local_bytes(g_vk.phys) >> 20;
+    VkPhysicalDeviceProperties p;
+    if (!probe_best_gpu(&p)) return 0;
+    return g_probe_vram >> 20;
 }
 // (the menu's Graphics card list: the Vulkan 1.3 cards found at start, by name)
 static char g_gpu_names[8][VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
@@ -347,9 +368,10 @@ static void pick_device(void) {
         vkGetPhysicalDeviceSurfaceSupportKHR(g_vk.phys, i, g_vk.surface, &present);
         if ((qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && (qp[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && present) { g_vk.qfam = i; break; }
     }
-    // (Linux: a compute-only family for exec.c's compute queue; ODYSSEY_VK_COMPUTE_QUEUE=0: none)
+    // (a compute-only family for exec.c's compute queue; ODYSSEY_VK_COMPUTE_QUEUE=0: none. It is used with the guarded
+    // compute writes (Linux default; Windows AMD/NVIDIA default, Intel opt-in); without them the dispatches stay in the
+    // graphics queue.)
     g_vk.cqfam = UINT32_MAX;
-#ifdef __linux__
     {
         const char *e = getenv("ODYSSEY_VK_COMPUTE_QUEUE");
         if (!e || !*e || atoi(e))
@@ -359,7 +381,6 @@ static void pick_device(void) {
                     break;
                 }
     }
-#endif
     // (Windows: three more queues for FSR frame generation's presenter, which submits and presents from threads of
     // its own: present (a family that can present), image acquire (any), async compute (compute). Each a queue no
     // one else uses; the game's is family qfam index 0.)

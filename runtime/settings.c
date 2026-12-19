@@ -153,12 +153,13 @@ static void settings_steam_deck(void) {
 // instead of after a crash - integrated graphics: internal resolution 50% of Docked rendering with the game's dynamic
 // resolution (the "Apply low-end PC preset" button's picture part); under 12 GB of RAM: Memory use Low; both:
 // Low GPU memory mode too (#99, #120: "Out of graphics memory" a few seconds in). Not the Steam Deck (its own, above)
-// nor a Mac. The start page says what was chosen (settings_low_end_note). ODYSSEY_LOW_END=igpu / ram / both / 0
-// stands in for the PC's own for tests.
+// nor a Mac. The start page says what was chosen (settings_low_end_note). ODYSSEY_LOW_END=igpu / gpu / ram / both / 0
+// stands in for the PC's own for tests (gpu: a weak discrete card).
 static char g_low_end_note[400];
 const char *settings_low_end_note(void) { return g_low_end_note; }
 #ifndef __APPLE__
 int vk_first_start_gpu_type(void);  // (nvn/vulkan/device.c: the type of the card the renderer will pick, -1 none)
+unsigned long long vk_first_start_gpu_vram_mb(void);  // (its device-local memory in MB)
 #endif
 static void settings_low_end(bool note) {
 #ifdef __APPLE__
@@ -167,23 +168,32 @@ static void settings_low_end(bool note) {
     if (plat_is_steam_deck()) return;
     const char *e = getenv("ODYSSEY_LOW_END");
     uint64_t ram = plat_total_ram();
-    bool igpu, low_ram;
+    bool igpu, weak = false, low_ram;
     if (e && *e) {
         igpu = !strcmp(e, "igpu") || !strcmp(e, "both");
+        weak = !strcmp(e, "gpu") || !strcmp(e, "weak") || !strcmp(e, "both");
         low_ram = !strcmp(e, "ram") || !strcmp(e, "both");
     } else {
         low_ram = ram && ram < (12ull << 30);
-        igpu = vk_first_start_gpu_type() == 1;  // (VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+        int gt = vk_first_start_gpu_type();
+        igpu = gt == 1;  // (VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+        // (a weak discrete card too: e.g. the 2 GB GeForce MX110 reports only ~1.6 GB, and at the full resolution it
+        // ran the first Cap Kingdom visit at 15-25 FPS; player log 218529. 3 GB cards stay at the normal settings.)
+        if (!igpu && gt == 2) {
+            unsigned long long mb = vk_first_start_gpu_vram_mb();
+            weak = mb > 0 && mb <= 2560;
+        }
     }
-    if (!igpu && !low_ram) return;
+    bool light = igpu || weak;
+    if (!light && !low_ram) return;
     char what[200] = "";
     // (Docked at 50% rather than Handheld at 75%, 2026-12-11: Handheld's scene is 640x720 whatever the resolution
     // setting - smeared sideways in a wide window - and its 16:9 targets at 75% cost more. Radeon 780M, GPU busy:
     // Metro 10.6 vs 12.6 ms, Sand 9.9 vs 12.8 at 1080p; 60 FPS in every kingdom at 1080p, Metro's lowest 2 s 58.5 vs
     // 55.0 at 1440p. FSR 1 instead of bilinear cost too much there: Sand 1440p 60 -> 48.5.)
-    if (igpu) {
+    if (light) {
         g_settings.res_mode = RES_Q50, g_settings.game_dynres = true, g_settings.console_mode = CONSOLE_DOCKED;
-        g_settings.deband = false;  // avoids 2x VRAM/bandwidth RGBA16F promotion on bandwidth-limited iGPUs
+        g_settings.deband = false;  // avoids 2x VRAM/bandwidth RGBA16F promotion on bandwidth-limited GPUs
         snprintf(what, sizeof what, "internal resolution 50%%, dynamic resolution, smooth gradients off");
     }
     if (low_ram) {
@@ -197,7 +207,8 @@ static void settings_low_end(bool note) {
         snprintf(what + l, sizeof what - l, ", Low GPU memory mode");
     }
     char pc[80];  // (RAM rounded to whole GB: Windows counts an 8 GB laptop's as 7.8 or so)
-    snprintf(pc, sizeof pc, "%s%s", igpu ? "integrated graphics" : "", igpu && low_ram ? " and " : "");
+    snprintf(pc, sizeof pc, "%s%s", igpu ? "integrated graphics" : weak ? "a low-end graphics card" : "",
+             light && low_ram ? " and " : "");
     if (low_ram)
         snprintf(pc + strlen(pc), sizeof pc - strlen(pc), "%llu GB of RAM", (unsigned long long)((ram + (512ull << 20)) >> 30));
     if (note)

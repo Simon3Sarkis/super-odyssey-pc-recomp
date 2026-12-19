@@ -12,6 +12,9 @@
 #include <string.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include "../../kernel.h"
 #include "../../paths.h"
@@ -957,14 +960,16 @@ void vk_paint_map_written(void) {
     if (on) g_split_pending = true;
 }
 
-// ---- Guarded compute writes (Linux, with early fences; ODYSSEY_GPU_WRITE_GUARD=0: off)
+// ---- Guarded compute writes (Linux: default with early fences and the placed heap; Windows: default on for AMD and
+// NVIDIA, opt-in on Intel; ODYSSEY_GPU_WRITE_GUARD=0/1 overrides either)
 // A compute dispatch whose stores go back into game memory through known ranges (the gfast copy-back) doesn't make the
 // next fence wait for the GPU. Its ranges are recorded here (render thread); the fence's nvnSyncWait protects their
-// pages (PROT_NONE) instead of waiting, and a thread touching one waits for the GPU there (renderer_guard_fault, from
-// the crash handler) - so the game sees the GPU's results whenever it reads them, and its own writes land after the
-// copy-back, as with the wait, while a frame that never touches them (the first Cap Kingdom visit: ~21 small dispatches
-// a frame, 46-49 FPS on a Steam Deck with the wait) goes on at once. The fence ends the submission holding such writes
-// (renderer_fence_point), so a thread's wait never depends on work not yet handed to the GPU.
+// pages (PROT_NONE / PAGE_NOACCESS) instead of waiting, and a thread touching one waits for the GPU there
+// (renderer_guard_fault, from the crash handler / vectored handler) - so the game sees the GPU's results whenever it
+// reads them, and its own writes land after the copy-back, as with the wait, while a frame that never touches them (the
+// first Cap Kingdom visit: ~21 small dispatches a frame, 46-49 FPS on a Steam Deck with the wait) goes on at once. The
+// fence ends the submission holding such writes (renderer_fence_point), so a thread's wait never depends on work not yet
+// handed to the GPU.
 typedef struct { uint64_t lo, hi, seq, cseq; } GwRange;  // (seq: graphics submission; cseq: compute queue's)
 #define GW_RING 4096
 static GwRange gw_ring[GW_RING];
@@ -975,12 +980,56 @@ uint64_t prof_gw_wait_ns, prof_gw_wait_max;  // (stats) threads' waits for the G
 uint64_t prof_gw_steps;  // (stats) faults next to the GPU's results, stepped over without a wait (Linux)
 uint64_t prof_gw_hit_writes;  // (stats) of the waiting faults: writes (the rest read)
 static bool gmem_placed;  // (below: the heap is the GPU's own memory, VK_EXT_map_memory_placed)
+#ifdef _WIN32
+int renderer_guard_fault(uint64_t addr, bool can_step, bool is_write);
+bool renderer_guard_stepping(void);
+void renderer_guard_step_end(void);
+// (Windows: the crash handler is a vectored handler; this one runs first for faults on guarded pages. Inside a result
+// range it waits for the GPU and retries the access; next to one it opens that page for the single instruction and sets
+// the trap flag (EXCEPTION_SINGLE_STEP below closes it again), as the Linux signal handlers do.)
+static LONG CALLBACK gw_vectored_handler(EXCEPTION_POINTERS *ep) {
+    EXCEPTION_RECORD *er = ep->ExceptionRecord;
+    if (er->ExceptionCode == EXCEPTION_SINGLE_STEP) {
+        if (!renderer_guard_stepping()) return EXCEPTION_CONTINUE_SEARCH;
+        renderer_guard_step_end();
+        ep->ContextRecord->EFlags &= ~0x100u;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2) return EXCEPTION_CONTINUE_SEARCH;
+    uint64_t fa = (uint64_t)er->ExceptionInformation[1];
+    bool is_write = er->ExceptionInformation[0] == 1;
+    int g = renderer_guard_fault(fa, true, is_write);
+    if (g == 2) {
+        ep->ContextRecord->EFlags |= 0x100u;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (g) return EXCEPTION_CONTINUE_EXECUTION;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+static void gw_veh_install(void) {
+    static bool done;
+    if (!done) { done = true; AddVectoredExceptionHandler(1, gw_vectored_handler); }
+}
+#endif
 static bool gw_guard_on(void) {
 #ifdef __linux__
     // (only with the placed heap: protecting pages of a user-pointer import makes the driver re-check the heap)
     static int on = -1;
     if (on < 0) { const char *e = getenv("ODYSSEY_GPU_WRITE_GUARD"); on = split_on_write() && (!e || !*e || atoi(e) != 0); }
     return on && gmem_placed;
+#elif defined(_WIN32)
+    // (Windows: on for AMD and NVIDIA, as on Linux; Intel is opt-in until it has been tested there. ODYSSEY_GPU_WRITE_GUARD=0/1)
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("ODYSSEY_GPU_WRITE_GUARD");
+        bool def = g_vk.props.vendorID != 0x8086;
+        on = split_on_write() && (e && *e ? atoi(e) != 0 : def);
+        if (on) {
+            gw_veh_install();
+            LOG("[vk] guarded compute writes: on (compute queue %s)\n", g_vk.cqueue ? "on" : "off");
+        }
+    }
+    return on;
 #else
     return false;
 #endif
@@ -1005,11 +1054,21 @@ bool renderer_fence_point(uint64_t *mark) {
     return true;
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
+#ifndef _WIN32
 #include <sys/mman.h>
+#endif
 #define GW_PAGE 4096ull
-#define GW_MAX 512
-static struct { uint64_t lo, hi, seq, cseq; } gw_tab[GW_MAX];  // protected pages [lo, hi), the submissions writing them
+static int gw_protect(uint64_t lo, uint64_t hi, int rw) {
+#ifdef _WIN32
+    DWORD old;
+    return VirtualProtect((void *)(uintptr_t)lo, (SIZE_T)(hi - lo), rw ? PAGE_READWRITE : PAGE_NOACCESS, &old) ? 0 : -1;
+#else
+    return mprotect((void *)(uintptr_t)lo, hi - lo, rw ? PROT_READ | PROT_WRITE : PROT_NONE);
+#endif
+}
+#define GW_PROT_MAX 512
+static struct { uint64_t lo, hi, seq, cseq; } gw_tab[GW_PROT_MAX];  // protected pages [lo, hi), the submissions writing them
 static int gw_n;
 // The exact ranges the GPU writes on those pages: a fault outside all of them (the game writing next to the results -
 // its next frame's inputs, on the same 4 KB page) needs no wait. Its page is opened for that one instruction (single
@@ -1021,7 +1080,7 @@ static int gw_nex;
 static pthread_mutex_t gw_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t gw_taken;  // (gw_lock) ranges the game has protected or skipped
 static void gw_open(int i) {  // (gw_lock)
-    mprotect((void *)(uintptr_t)gw_tab[i].lo, gw_tab[i].hi - gw_tab[i].lo, PROT_READ | PROT_WRITE);
+    gw_protect(gw_tab[i].lo, gw_tab[i].hi, 1);
     gw_tab[i] = gw_tab[--gw_n];
 }
 uint64_t vk_cq_completed(void);
@@ -1088,16 +1147,16 @@ uint64_t renderer_guard_fence(uint64_t mark, bool protect) {
             if (hi > gw_tab[j].hi) gw_tab[j].hi = hi;
             if (r.seq > gw_tab[j].seq) gw_tab[j].seq = r.seq;
             if (r.cseq > gw_tab[j].cseq) gw_tab[j].cseq = r.cseq;
-        } else if (gw_n < GW_MAX) {
+        } else if (gw_n < GW_PROT_MAX) {
             gw_tab[j = gw_n++].lo = lo, gw_tab[j].hi = hi, gw_tab[j].seq = r.seq, gw_tab[j].cseq = r.cseq;
         } else {
             if (r.seq > wait) wait = r.seq;
             if (r.cseq > cwait) cwait = r.cseq;
             continue;
         }
-        if (mprotect((void *)(uintptr_t)gw_tab[j].lo, gw_tab[j].hi - gw_tab[j].lo, PROT_NONE) != 0) {
+        if (gw_protect(gw_tab[j].lo, gw_tab[j].hi, 0) != 0) {
             static int nlog;
-            if (nlog++ < 4) LOG("[vk] guarded write: mprotect %llx+%llx failed - waiting instead\n",
+            if (nlog++ < 4) LOG("[vk] guarded write: protect %llx+%llx failed - waiting instead\n",
                                 (unsigned long long)gw_tab[j].lo, (unsigned long long)(gw_tab[j].hi - gw_tab[j].lo));
             if (gw_tab[j].seq > wait) wait = gw_tab[j].seq;
             if (gw_tab[j].cseq > cwait) cwait = gw_tab[j].cseq;
@@ -1133,7 +1192,7 @@ int renderer_guard_fault(uint64_t addr, bool can_step, bool is_write) {
         for (int i = 0; i < gw_n; i++)
             if (addr >= gw_tab[i].lo && addr < gw_tab[i].hi && gw_nstep < 4) {
                 uint64_t pg = addr & ~(GW_PAGE - 1);
-                mprotect((void *)(uintptr_t)pg, GW_PAGE, PROT_READ | PROT_WRITE);
+                gw_protect(pg, pg + GW_PAGE, 1);
                 gw_step_page[gw_nstep++] = pg;
                 return 2;
             }
@@ -1160,7 +1219,7 @@ int renderer_guard_fault(uint64_t addr, bool can_step, bool is_write) {
     if ((seq || cseq) && is_write && gfast_merge_ready()) { seq = cseq = 0; prof_gw_hit_writes++; }
     if (!seq && !cseq && can_step && !rt) {  // next to the results (or a write to them): step over it
         uint64_t pg = addr & ~(GW_PAGE - 1);
-        mprotect((void *)(uintptr_t)pg, GW_PAGE, PROT_READ | PROT_WRITE);
+        gw_protect(pg, pg + GW_PAGE, 1);
         gw_step_page[0] = pg, gw_nstep = 1, gw_stepping = 1;
         prof_gw_steps++;
         return 2;  // (gw_lock held until renderer_guard_step_end)
@@ -1191,7 +1250,7 @@ void renderer_guard_step_end(void) {
     for (int k = 0; k < gw_nstep; k++)
         for (int i = 0; i < gw_n; i++)
             if (gw_step_page[k] >= gw_tab[i].lo && gw_step_page[k] < gw_tab[i].hi) {
-                mprotect((void *)(uintptr_t)gw_step_page[k], GW_PAGE, PROT_NONE);
+                gw_protect(gw_step_page[k], gw_step_page[k] + GW_PAGE, 0);
                 break;
             }
     gw_nstep = 0, gw_stepping = 0;

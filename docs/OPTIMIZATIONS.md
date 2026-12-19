@@ -60,6 +60,28 @@ Deck: 46-49 FPS -> ~60.
 **A compute-only queue** for small dispatches that store to game memory: submitted at once, on their own timeline, so
 they never wait behind a frame's graphics work. Guard waits 300-450 ms per 2 s -> 0.
 
+**Windows (2026-12-19)**: the guarded writes and the compute-only queue were Linux-only through 1.4.11; this change
+brings them to Windows (AMD and NVIDIA by default, Intel opt-in with `ODYSSEY_GPU_WRITE_GUARD=1`; `=0` turns them off).
+Pages of the host-imported guest heap are protected with `VirtualProtect(PAGE_NOACCESS)` at the fence; a vectored
+exception handler waits for the GPU for a fault in a result range, and opens the page for one instruction (trap flag,
+`EXCEPTION_SINGLE_STEP`) for a touch next to the results, as the Linux signal handlers do. Measured on this PC, game
+1.4.1, save-cap, 1280x720, 3000 frames: AMD Radeon(TM) Graphics iGPU 54-55 -> 60.0 FPS, wait ~1368 -> ~4 ms per 2 s,
+submissions ~1085 -> 240 per 2 s, `[hitch]` lines 76 -> 8; RTX 4090 60 FPS both (submissions 1200 -> 238 per 2 s);
+game 1.0.0 60 FPS. With the compute queue off the guard path itself ran at 60 FPS (13,184 pages protected, 40 waits
+39.3 ms in all, 6,228 single-stepped touches). The `dispatch_compute -> vk_submit_extra` device-lost stack seen on
+an RX 6650 XT (report 218392) was reproduced on an AMD iGPU with the guard off (`ODYSSEY_VK_RECORD_THREAD=1`) and did
+not occur with the guard on over the same route, because guarded compute writes no longer split submissions; not
+confirmed on the RX 6650 XT itself.
+
+**Checked on the Steam Deck and a longer Windows run (2026-12-19)**: the Linux quick build compiles, and the scripted
+Cap Kingdom bench on the Deck (RADV VanGogh, 1280x800, 3300 frames, warm cache) averages **60.00 FPS** over 60 s with
+the guarded writes and compute queue active (2256 guarded ranges, 282 compute-queue dispatches per 2 s, wait median
+6 ms per 2 s, 0 skipped draws). One 87 ms hitch remains at the arrival scene when the cache was brought over from
+the PC (413 compiles / 210 links); a cache prepared on the Deck should not have it. On Windows, game 1.4.1 ran
+12,000 frames (3.3 min) on the AMD iGPU at 60 FPS mean, wait 4.6 ms per 2 s, no guard faults or errors. At 120 FPS
+on the RTX 4090, Multithreaded rendering cut render-thread exec time from 764 to 612 ms per 2 s with no errors
+(98.5 -> 95.7 FPS: still GPU/other-bound there; the option stays off by default).
+
 **Stop the game's first reads from waiting.** Any "read back one texel" path should keep a copy a frame or two old and
 never flush on the first read: Cap Kingdom's fog-height query waited ~25 ms of render thread and ~50 ms of game thread
 on its first frame (no copy yet). Returning "not yet" for that frame removed the hitch.
@@ -121,6 +143,10 @@ On by default on every platform.
 - The game's dynamic resolution (`al::GraphicsQualityController`, a Wait -> Reduce -> Recover state machine) drops the
   internal resolution to its floor on weak GPUs and never raises it; turning its Reduce step into a no-op (found from
   the RTTI name in both game versions) keeps the full resolution. A setting, off by default on a Steam Deck.
+- **Weak discrete cards (2026-12-19)**: the low-end first start also covers a discrete GPU with at most 2560 MB of
+  device-local memory (e.g. a 2 GB GeForce MX110: a player's log showed 15-25 FPS at full resolution with only
+  "Memory use Low"). It gets Docked 50%, dynamic resolution and smooth gradients off, like an integrated GPU.
+  `ODYSSEY_LOW_END=gpu` tests that path; 3 GB cards keep the normal settings.
 - The game decides from its GPU timing counters. With early fences a frame is several submissions with the GPU idle
   between them; counting those gaps made a fast camera turn look like heavy GPU work (#51). The counters now carry
   busy time only (per-submission begin / end timestamps; ODYSSEY_LOG_QUALITY=1 logs its Reduce steps).

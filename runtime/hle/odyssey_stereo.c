@@ -44,7 +44,9 @@ static float sreg_f(const float *p) { return *p; }
 // tan(fovx / 2) of the scene's projection: 1 / P00 of the game's own matrix this frame (al::getProjection on the
 // scene's camera 0, then sead::Projection::getDeviceProjectionMatrix - lazy: this frame's values, the Field of view
 // setting and the picture's shape included), or from the values noted at al::CameraPoseUpdater::update
+static uint64_t g_projection;  // (tan_half_fovx) the scene's sead::Projection this draw, its matrices up to date; 0: none
 static float tan_half_fovx(Cpu *c, uint64_t scene) {
+    g_projection = 0;
     static uint64_t get_projection, get_matrix;
     static int tried;
     if (!tried) {
@@ -65,7 +67,10 @@ static float tan_half_fovx(Cpu *c, uint64_t scene) {
             uint64_t matrix = probe.x[0];
             if (matrix >= GUEST_LO && matrix < GUEST_HI - 64) {
                 float p00 = sreg_f((const float *)(uintptr_t)matrix);  // (sead::Matrix44f, row-major: the x scale)
-                if (p00 > 0.05f && p00 < 50.0f) { last = 1.0f / p00; last_p00 = p00; return last; }
+                if (p00 > 0.05f && p00 < 50.0f) {
+                    if (matrix == projection + 0x4c) g_projection = projection;  // (the layout this file knows)
+                    last = 1.0f / p00; last_p00 = p00; return last;
+                }
             }
         }
     }
@@ -106,6 +111,58 @@ static float convergence_update(const float *pose, int eye) {
     return g_convergence;
 }
 
+// The sun's shadow map, the same for both eyes (1.4.1). The game fits that map to the view's camera each draw
+// (al::GraphicsSystemInfo::updateViewGpu -> al::ShadowDirector::updateViewGpu(view, camera, projection), 0x700079e2c0),
+// so each eye had its own fit - and where a shadow texel is about as wide as the eyes are apart (Shadow distance Very
+// high in a large kingdom: 52,000 units in one map, ~25 units a texel, the eyes ~35 apart) the two maps rasterise a
+// shadow differently: present in one eye, gone in the other, changing as the camera turns (owner, 2026-12-19: the
+// Odyssey's shadow in the Sand Kingdom). The shadow director has a camera and projection of its own (a
+// sead::LookAtCamera at +0x38, a sead::PerspectiveProjection at +0x98) that it fits the map to instead when a graphics
+// parameter of its is set (the byte at +0x6c of the parameter at +0xb8 of its parameter table, [[director + 0x20] +
+// 0x10]: a test camera the game fills from other parameters in its tick while the flag is set, and leaves alone
+// otherwise). Here: the camera as the game made it - before the eye - and the scene's projection are put there and the
+// flag is set for the length of the draw (odyssey_stereo_draw_end clears it). The map's fit and contents are then the
+// same in both eyes, and the same as in 2D; the lookups still go through each eye's own view matrix.
+// scene: the StageScene (+0x90 the LiveActorKit, its +0x38 the GraphicsSystemInfo, its +0xb8 the shadow director).
+// ODYSSEY_STEREO_SHADOW_FIT=0 (tests): each eye's own fit, as before.
+static uint64_t g_flag_at;
+static uint8_t g_flag_was;
+static bool guest_ptr(uint64_t p, uint64_t room) { return p >= GUEST_LO && p < GUEST_HI - room && !(p & 3); }
+static void shadow_fit_shared(uint64_t scene, uint64_t cam) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("ODYSSEY_STEREO_SHADOW_FIT"); on = loader_main_is_v141() && !(e && !atoi(e)); }
+    if (!on || !g_projection || !guest_ptr(scene, 0x98)) return;
+    uint64_t kit = *(uint64_t *)(uintptr_t)(scene + 0x90);
+    if (!guest_ptr(kit, 0x40)) return;
+    uint64_t gfx = *(uint64_t *)(uintptr_t)(kit + 0x38);
+    if (!guest_ptr(gfx, 0xc0)) return;
+    uint64_t sd = *(uint64_t *)(uintptr_t)(gfx + 0xb8);
+    if (!guest_ptr(sd, 0x160)) return;
+    uint64_t table = *(uint64_t *)(uintptr_t)(sd + 0x20);
+    if (!guest_ptr(table, 0x18)) return;
+    table = *(uint64_t *)(uintptr_t)(table + 0x10);
+    if (!guest_ptr(table, 0xc0)) return;
+    uint64_t param = *(uint64_t *)(uintptr_t)(table + 0xb8);
+    if (!guest_ptr(param, 0x70)) return;
+    // (the same classes as the scene's own, or nothing is touched)
+    if (*(uint64_t *)(uintptr_t)(sd + 0x38) != *(uint64_t *)(uintptr_t)cam ||
+        *(uint64_t *)(uintptr_t)(sd + 0x98) != *(uint64_t *)(uintptr_t)g_projection) {
+        static bool said;
+        if (!said) { said = true; LOG("[stereo] the shadow director's camera isn't the scene's kind: each eye keeps its own shadow fit\n"); }
+        return;
+    }
+    memcpy((void *)(uintptr_t)(sd + 0x40), (const void *)(uintptr_t)(cam + 8), 0x30 + 0x24);  // the view matrix, then eye / target / up
+    memcpy((void *)(uintptr_t)(sd + 0x98 + 8), (const void *)(uintptr_t)(g_projection + 8), 0xbc - 8);  // (its matrices are up to date)
+    if (!g_flag_at) g_flag_was = *(uint8_t *)(uintptr_t)(param + 0x6c);
+    g_flag_at = param + 0x6c;
+    *(uint8_t *)(uintptr_t)g_flag_at = 1;
+}
+
+// (hle/odyssey_120.c proc_draw, after the frame's draw) the shadow director's own behaviour again
+void odyssey_stereo_draw_end(void) {
+    if (g_flag_at) { *(uint8_t *)(uintptr_t)g_flag_at = g_flag_was; g_flag_at = 0; }
+}
+
 void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update_matrix, float *pose, int eye) {
     if (!update_matrix || cam < GUEST_LO || cam >= GUEST_HI - 0x60) return;
     float depth = g_settings.stereo_depth;
@@ -116,6 +173,7 @@ void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update
     float thx = tan_half_fovx(c, scene);
     float conv = convergence_update(pose, eye);
     float e = depth * conv * thx;  // the eye's offset from the game's camera, world units
+    shadow_fit_shared(scene, cam);  // (while the copy is still the game's own camera)
     // the camera's right vector: forward x up (looking down -z with +y up gives +x)
     float f[3] = {pose[3] - pose[0], pose[4] - pose[1], pose[5] - pose[2]};
     float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
@@ -125,6 +183,7 @@ void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update
     float r[3] = {f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]};
     float rl = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
     if (!(rl > 1e-3f)) return;
+    float k = -sign * depth * thx;  // the convergence: x' = x + k z in view space
     for (int i = 0; i < 3; i++) {
         r[i] /= rl;
         pose[i] += sign * e * r[i];      // eye
@@ -134,8 +193,9 @@ void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update
     draw.x[0] = cam;
     draw.x[1] = cam + 8;
     guest_call(&draw, update_matrix);
-    // the convergence: x' = x + k z on the view matrix (sead::Matrix34f, row-major, the translation in column 3)
-    float k = -sign * depth * thx;
+    // the convergence: x' = x + k z on the view matrix (sead::Matrix34f, row-major, the translation in column 3).
+    // (In the view matrix, not the projection: StageScene::drawMain builds its projection anew from the scene
+    // projection's near, far, angle, aspect and offset - an edit of that projection's matrices never reaches the draw.)
     float *m = (float *)(uintptr_t)(cam + 8);
     for (int j = 0; j < 4; j++) m[j] += k * m[8 + j];
     static int lg = -1;

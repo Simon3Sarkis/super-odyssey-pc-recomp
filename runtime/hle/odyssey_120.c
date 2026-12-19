@@ -753,6 +753,7 @@ static void proc_draw(Cpu *c) {
         else renderer_stereo_eye(eye);
     }
     original_draw(c);
+    odyssey_stereo_draw_end();
     if (!extra_draw && prepared_scene_drew != last_draw_known) {
         static int nlog;
         if (enabled && nlog++ < 40)

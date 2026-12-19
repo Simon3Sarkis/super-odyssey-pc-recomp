@@ -68,8 +68,18 @@ warp, loading) show flat for the moment.
   loaded from where the SpatialLabs / Odyssey 3D software installs it (`C:\Program Files\LeiaSR\Platform\bin`,
   `C:\Program Files\Acer\SpatialLabs\Platform\bin`; `ODYSSEY_LEIASR_DIR` for another place), its C++ members by their
   decorated names, its exceptions caught: without the SR service or an SR display the mode shows the flat picture and the
-  menu says why. The child window hides while the menu is open. The picture composed in one frame is woven in the next
-  (one frame of latency on the 3D display), so neither API waits on the other.
+  menu says why. The child window hides while the menu is open, and the lens is asked to go to 2D for it (the menu is
+  flat). The picture composed in one frame is woven in the next (one frame of latency on the 3D display), so neither API
+  waits on the other.
+  - The shared texture is one **without a keyed mutex** (`SHARED | SHARED_NTHANDLE`, else a legacy handle): neither side
+    locks it, the CPU orders their work. A keyed-mutex texture reads as black in Direct3D unless the mutex is held -
+    the first build fell back to one and the Odyssey 3D showed a black screen. Where a driver offers only that, Direct3D
+    takes the mutex around the weave. `ODYSSEY_LEIASR_SHARE=nt|kmt|keyed` forces one (all three checked on an RTX 5090).
+  - The compose sets its own scissor: the frame's is the window's, half the shared picture, and cut the right eye off.
+  - The weaver shows the **left eye's picture alone** while the eye tracker sees no viewer (it then reports both eyes at
+    0, 100, 600 mm), and while another window covers the game's (the taskbar over a window that isn't in front counts):
+    not a fault. The runtime's own log says which: `C:\ProgramData\Simulated Reality\Applications\Super Odyssey PC
+    Recomp\Log` ("Weaving is needed / not needed: ...").
 
 ## Cost
 
@@ -91,7 +101,9 @@ twice per frame, so the rate halves. Either way the budget to plan for is about 
 ## Testing
 
 `ODYSSEY_LOG_STEREO=1` logs the convergence, eye offset and shear every 2 s and, every 600 window frames, how many were
-pairs; `ODYSSEY_LOG_LEIASR=1` the weaver's steps and per-second counts. A window shot (`ODYSSEY_WINDOW_SHOT=<frame>`)
+pairs; `ODYSSEY_LOG_LEIASR=1` the weaver's steps, per-second counts and the tracked eye positions;
+`ODYSSEY_LEIASR_DUMP=<n>` writes, at the nth weave, what Direct3D sees - `leiasr-eyes.bmp` (both eyes, a quarter of the
+size) and `leiasr-woven.bmp` (the weaver's output) - into the working folder. A window shot (`ODYSSEY_WINDOW_SHOT=<frame>`)
 shows the window as the display gets it - both halves. A matched pair of shots with and without 3D at the same frame,
 from the same save and inputs, is the picture check: the right half of the SBS shot and the 2D shot should differ only
 by the eye's offset, and Mario (the convergence target with Auto convergence at 100 %) should sit at the same column in

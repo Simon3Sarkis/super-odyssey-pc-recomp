@@ -19,7 +19,7 @@
 // wrote it is normally done (vk_wait_seq on its submission otherwise), and a Direct3D event query says when the weave
 // that read a texture is over before Vulkan writes it again.
 // ODYSSEY_LEIASR_DIR=<folder>: the runtime's bin folder, if it isn't in one of the usual places. ODYSSEY_LOG_LEIASR=1:
-// the steps and per-second counts.
+// the steps, per-second counts and the tracked eyes. ODYSSEY_LEIASR_DUMP=<n>, ODYSSEY_LEIASR_SHARE=nt|kmt|keyed: below.
 #ifdef _WIN32
 #define COBJMACROS
 #define INITGUID
@@ -65,6 +65,8 @@ typedef struct {
     VkImage img;
     VkDeviceMemory mem;
     VkImageView view;
+    IDXGIKeyedMutex *km; // (only where the driver gives no share without one: taken around the weave, key 0)
+    bool kmt;            // the handle is a legacy (KMT) one: not closed
     ID3D11Query *done;   // the weave that read it (NULL: none pending)
     uint64_t seq;        // the Vulkan submission that composed it
     bool composed;
@@ -176,6 +178,25 @@ static bool load_runtime(void) {
     return true;
 }
 
+// (the log: is a viewer tracked? The weaver shows the left eye's picture alone while the tracker sees no one)
+typedef struct { uint64_t frame, time; double left[3], right[3]; } SrEyePair;
+static _Atomic uint64_t g_eye_samples;
+static _Atomic int g_eye_mm[6];
+static void eye_pair_cb(SrEyePair p) {
+    atomic_fetch_add(&g_eye_samples, 1);
+    for (int i = 0; i < 3; i++) atomic_store(&g_eye_mm[i], (int)p.left[i]), atomic_store(&g_eye_mm[3 + i], (int)p.right[i]);
+}
+static void sr_watch_eyes(void) {
+    if (!L.trackers) return;
+    void *(*mk_tracker)(void *) = (void *(*)(void *))(void *)GetProcAddress(L.trackers, "createEyeTracker");
+    void *(*mk_listener)(void *, void (*)(SrEyePair)) = (void *(*)(void *, void (*)(SrEyePair)))(void *)GetProcAddress(L.trackers, "createEyePairListener");
+    if (!mk_tracker || !mk_listener) return;
+    __try {
+        void *t = mk_tracker(L.ctx);
+        if (t) mk_listener(t, eye_pair_cb);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
 // ---- the SR runtime's calls, guarded (its C++ exceptions - no service, no display - would end the process)
 static int sr_step;  // (which call failed)
 static bool sr_make_context(void) {
@@ -185,6 +206,7 @@ static bool sr_make_context(void) {
         if (!L.ctx) return false;
         sr_step = 2;
         L.hint = L.new_hint(L.ctx);
+        if (lg()) sr_watch_eyes();
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -301,36 +323,67 @@ static void pic_destroy(SharedPic *p) {
     if (p->mem) vkFreeMemory(g_vk.dev, p->mem, NULL);
     if (p->done) ID3D11Query_Release(p->done);
     if (p->srv) ID3D11ShaderResourceView_Release(p->srv);
+    if (p->km) IDXGIKeyedMutex_Release(p->km);
     if (p->tex) ID3D11Texture2D_Release(p->tex);
-    if (p->handle) CloseHandle(p->handle);
+    if (p->handle && !p->kmt) CloseHandle(p->handle);
     memset(p, 0, sizeof *p);
 }
 
-// A texture both sides can use: made by Direct3D (an NT handle), imported into Vulkan as a dedicated allocation
+// A texture both sides can use: made by Direct3D, imported into Vulkan as a dedicated allocation. Neither side locks
+// it - the CPU orders their work (above) - so the share is one without a keyed mutex: an NT handle (Windows 10's
+// SHARED | SHARED_NTHANDLE), else a legacy handle. (A keyed-mutex texture reads as black in Direct3D unless the mutex
+// is held: only where a driver offers nothing else, and then Direct3D takes it around the weave.)
+// ODYSSEY_LEIASR_SHARE=nt|kmt|keyed forces one.
 static bool pic_make(SharedPic *p, uint32_t w, uint32_t h) {
+    static const struct { UINT misc; const char *name; } k_share[] = {
+        {D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE, "nt"},
+        {D3D11_RESOURCE_MISC_SHARED, "kmt"},
+        {D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX, "keyed"},
+    };
+    const char *force = getenv("ODYSSEY_LEIASR_SHARE");
     D3D11_TEXTURE2D_DESC td = {.Width = w, .Height = h, .MipLevels = 1, .ArraySize = 1, .Format = SR_FMT_DXGI,
                                .SampleDesc = {1, 0}, .Usage = D3D11_USAGE_DEFAULT,
-                               .BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET,
-                               .MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE};
-    // (a plain NT-handle share: neither side takes a keyed mutex - the CPU orders their work (above). Where the
-    // driver wants the keyed mutex flag on an NT-handle share, that; the mutex itself stays unused by both.)
-    HRESULT hr = ID3D11Device_CreateTexture2D(L.dev, &td, NULL, &p->tex);
-    bool keyed = false;
-    if (FAILED(hr)) {
-        td.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
-        hr = ID3D11Device_CreateTexture2D(L.dev, &td, NULL, &p->tex);
-        keyed = SUCCEEDED(hr);
+                               .BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET};
+    VkExternalMemoryHandleTypeFlagBits htype = 0;
+    const char *how = NULL;
+    for (int i = 0; i < 3 && !how; i++) {
+        if (force && *force && strcmp(force, k_share[i].name)) continue;
+        td.MiscFlags = k_share[i].misc;
+        if (FAILED(ID3D11Device_CreateTexture2D(L.dev, &td, NULL, &p->tex))) { p->tex = NULL; continue; }
+        HRESULT hr;
+        if (td.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE) {
+            IDXGIResource1 *res = NULL;
+            hr = ID3D11Texture2D_QueryInterface(p->tex, &IID_IDXGIResource1, (void **)&res);
+            if (SUCCEEDED(hr)) {
+                hr = IDXGIResource1_CreateSharedHandle(res, NULL, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, NULL, &p->handle);
+                IDXGIResource1_Release(res);
+            }
+            htype = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT;
+            p->kmt = false;
+        } else {
+            IDXGIResource *res = NULL;
+            hr = ID3D11Texture2D_QueryInterface(p->tex, &IID_IDXGIResource, (void **)&res);
+            if (SUCCEEDED(hr)) {
+                hr = IDXGIResource_GetSharedHandle(res, &p->handle);
+                IDXGIResource_Release(res);
+            }
+            htype = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_KMT_BIT;
+            p->kmt = true;
+        }
+        if (SUCCEEDED(hr) && (td.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX))
+            hr = ID3D11Texture2D_QueryInterface(p->tex, &IID_IDXGIKeyedMutex, (void **)&p->km);
+        if (FAILED(hr) || !p->handle) {
+            if (p->km) { IDXGIKeyedMutex_Release(p->km); p->km = NULL; }
+            ID3D11Texture2D_Release(p->tex);
+            p->tex = NULL, p->handle = NULL;
+            continue;
+        }
+        how = k_share[i].name;
     }
-    if (FAILED(hr)) { fail("shared texture creation failed"); return false; }
-    IDXGIResource1 *res = NULL;
-    if (FAILED(ID3D11Texture2D_QueryInterface(p->tex, &IID_IDXGIResource1, (void **)&res))) { fail("shared texture: no IDXGIResource1"); return false; }
-    hr = IDXGIResource1_CreateSharedHandle(res, NULL, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, NULL, &p->handle);
-    IDXGIResource1_Release(res);
-    if (FAILED(hr)) { fail("shared texture: no shared handle"); return false; }
+    if (!how) { fail("shared texture creation failed"); return false; }
     if (FAILED(ID3D11Device_CreateShaderResourceView(L.dev, (ID3D11Resource *)p->tex, NULL, &p->srv))) { fail("shared texture: no shader view"); return false; }
     // Vulkan's side
-    VkExternalMemoryImageCreateInfo emi = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
-                                           .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT};
+    VkExternalMemoryImageCreateInfo emi = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO, .handleTypes = htype};
     VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = &emi, .imageType = VK_IMAGE_TYPE_2D, .format = SR_FMT_VK,
                             .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
                             .tiling = VK_IMAGE_TILING_OPTIMAL,
@@ -338,7 +391,7 @@ static bool pic_make(SharedPic *p, uint32_t w, uint32_t h) {
                             .sharingMode = VK_SHARING_MODE_EXCLUSIVE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
     {   // (the driver supports importing this)
         VkPhysicalDeviceExternalImageFormatInfo xi = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO,
-                                                      .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT};
+                                                      .handleType = htype};
         VkPhysicalDeviceImageFormatInfo2 fi = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2, .pNext = &xi,
                                                .format = ci.format, .type = ci.imageType, .tiling = ci.tiling, .usage = ci.usage};
         VkExternalImageFormatProperties xp = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES};
@@ -362,7 +415,7 @@ static bool pic_make(SharedPic *p, uint32_t w, uint32_t h) {
     if (type == UINT32_MAX) for (uint32_t i = 0; i < mp.memoryTypeCount; i++) if (mr.memoryRequirements.memoryTypeBits & (1u << i)) { type = i; break; }
     VkMemoryDedicatedAllocateInfo dai = {.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, .image = p->img};
     VkImportMemoryWin32HandleInfoKHR imp = {.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR, .pNext = &dai,
-                                            .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT, .handle = p->handle};
+                                            .handleType = htype, .handle = p->handle};
     VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &imp, .allocationSize = mr.memoryRequirements.size,
                                .memoryTypeIndex = type};
     VkResult r = vkAllocateMemory(g_vk.dev, &ai, NULL, &p->mem);
@@ -375,8 +428,45 @@ static bool pic_make(SharedPic *p, uint32_t w, uint32_t h) {
     D3D11_QUERY_DESC qd = {.Query = D3D11_QUERY_EVENT};
     ID3D11Device_CreateQuery(L.dev, &qd, &p->done);
     if (p->done) { ID3D11Query_Release(p->done); p->done = NULL; }  // (made per weave: a fresh one each time)
-    if (lg()) LOG("[leiasr] shared picture %ux%u (%s)\n", w, h, keyed ? "keyed mutex" : "plain");
+    LOG("[leiasr] shared picture %ux%u (%s share)\n", w, h, how);
     return true;
+}
+
+// (ODYSSEY_LEIASR_DUMP=<n>: at the nth weave, what Direct3D sees - the two eyes' picture and the woven one - as BMPs
+// in the working folder (the eyes a quarter of the size, the woven one whole: its pattern is per pixel): is a black
+// screen the share, the weaver or the window?)
+static void dump_tex(ID3D11Texture2D *tex, const char *path, uint32_t step) {
+    D3D11_TEXTURE2D_DESC d;
+    ID3D11Texture2D_GetDesc(tex, &d);
+    D3D11_TEXTURE2D_DESC sd = {.Width = d.Width, .Height = d.Height, .MipLevels = 1, .ArraySize = 1, .Format = d.Format, .SampleDesc = {1, 0},
+                               .Usage = D3D11_USAGE_STAGING, .CPUAccessFlags = D3D11_CPU_ACCESS_READ};
+    ID3D11Texture2D *st = NULL;
+    if (FAILED(ID3D11Device_CreateTexture2D(L.dev, &sd, NULL, &st))) return;
+    ID3D11DeviceContext_CopyResource(L.dc, (ID3D11Resource *)st, (ID3D11Resource *)tex);
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (SUCCEEDED(ID3D11DeviceContext_Map(L.dc, (ID3D11Resource *)st, 0, D3D11_MAP_READ, 0, &m))) {
+        uint32_t w = d.Width / step, h = d.Height / step, row = (w * 3 + 3) & ~3u;
+        FILE *f = fopen(path, "wb");
+        if (f) {
+#pragma pack(push, 1)
+            struct { uint16_t bm; uint32_t size; uint32_t rsv; uint32_t off; uint32_t hs; int32_t w, h; uint16_t planes, bpp; uint32_t comp, isz; int32_t xp, yp; uint32_t cu, ci; } hd =
+                {0x4D42, 54 + row * h, 0, 54, 40, (int32_t)w, -(int32_t)h, 1, 24, 0, row * h, 2835, 2835, 0, 0};
+#pragma pack(pop)
+            fwrite(&hd, 1, sizeof hd, f);
+            uint8_t *line = calloc(1, row);
+            unsigned long long sum = 0;
+            for (uint32_t y = 0; y < h; y++) {
+                const uint8_t *src = (const uint8_t *)m.pData + (size_t)(y * step) * m.RowPitch, *px = src;
+                for (uint32_t x = 0; x < w; x++, px += 4 * step) { memcpy(line + x * 3, px, 3); sum += px[0] + px[1] + px[2]; }
+                fwrite(line, 1, row, f);
+            }
+            free(line);
+            fclose(f);
+            LOG("[leiasr] dump %s: %ux%u, mean level %.1f\n", path, d.Width, d.Height, (double)sum / (3.0 * w * h));
+        }
+        ID3D11DeviceContext_Unmap(L.dc, (ID3D11Resource *)st, 0);
+    }
+    ID3D11Texture2D_Release(st);
 }
 
 static bool swapchain_make(HWND child, uint32_t w, uint32_t h) {
@@ -459,11 +549,14 @@ void vk_leiasr_compose(VkCommandBuffer cb, VkImageView left, const float lpv[8],
     vk_full_barrier(cb);
     static const float black[4] = {0, 0, 0, 1};
     vk_begin_color_pass(cb, SR_FMT_VK, p->view, VK_IMAGE_LAYOUT_GENERAL, (VkExtent2D){L.tw, L.th}, VK_ATTACHMENT_LOAD_OP_CLEAR, black);
+    VkRect2D both = {{0, 0}, {L.tw, L.th}}, window = {{0, 0}, {w, h}};
+    vkCmdSetScissor(cb, 0, 1, &both);  // (the frame's scissor is the window's: it would cut the right eye off)
     int out = g_present_out;
     g_present_out = 0;  // (SDR bytes: what the weaver expects)
     vk_present_view_fmt(cb, SR_FMT_VK, left, vx, vy, vw, vh, lpv);
     vk_present_view_fmt(cb, SR_FMT_VK, right, (float)w + vx, vy, vw, vh, rpv);
     g_present_out = out;
+    vkCmdSetScissor(cb, 0, 1, &window);
     vk_end_color_pass(cb);
     vk_full_barrier(cb);
     vk_frame_resume();
@@ -476,14 +569,12 @@ void vk_leiasr_compose(VkCommandBuffer cb, VkImageView left, const float lpv[8],
 // while the menu is open or the mode is off
 void vk_leiasr_after_present(void) {
     bool on = vk_stereo_mode() == STEREO_LEIASR && L.ok && !L.failed;
+    bool lens = on && !menu_is_open();  // (the lens off with the mode, and for the menu: a flat picture, in 2D)
+    if (L.ok && lens == L.lens_said) { sr_lens(lens); L.lens_said = !lens; }
     if (!on) {
-        if (L.ok) {
-            child_show(false);
-            if (!L.lens_said) { sr_lens(false); L.lens_said = true; }  // (the lens off: the desktop in 2D)
-        }
+        if (L.ok) child_show(false);
         return;
     }
-    if (L.lens_said) { sr_lens(true); L.lens_said = false; }
     if (menu_is_open()) { child_show(false); return; }
     SharedPic *p = &L.pic[L.cur];  // (the one composed last frame: the next compose goes into the other)
     if (!p->composed) return;
@@ -492,12 +583,24 @@ void vk_leiasr_after_present(void) {
     D3D11_VIEWPORT vp = {0, 0, (float)L.w, (float)L.h, 0, 1};
     ID3D11DeviceContext_RSSetViewports(L.dc, 1, &vp);
     bool can = false;
-    if (!sr_weave(p->srv, L.w, L.h, &can)) { fail("the SR weaver failed while weaving"); child_show(false); return; }
+    bool held = p->km && IDXGIKeyedMutex_AcquireSync(p->km, 0, 100) == S_OK;
+    bool wove = sr_weave(p->srv, L.w, L.h, &can);
+    if (held) { ID3D11DeviceContext_Flush(L.dc); IDXGIKeyedMutex_ReleaseSync(p->km, 0); }
+    if (!wove) { fail("the SR weaver failed while weaving"); child_show(false); return; }
     if (!can) {  // (no viewer in front of the display, or no SR display: the flat window shows)
         L.n_cannot++;
         child_show(false);
     } else {
         L.n_weaves++;
+        static int dump_at = -1, dump_n;
+        if (dump_at < 0) { const char *e = getenv("ODYSSEY_LEIASR_DUMP"); dump_at = e ? atoi(e) : 0; }
+        if (dump_at > 0 && ++dump_n == dump_at) {
+            ID3D11Texture2D *bb = NULL;
+            bool mine = p->km && IDXGIKeyedMutex_AcquireSync(p->km, 0, 100) == S_OK;
+            dump_tex(p->tex, "leiasr-eyes.bmp", 4);
+            if (mine) IDXGIKeyedMutex_ReleaseSync(p->km, 0);
+            if (SUCCEEDED(IDXGISwapChain1_GetBuffer(L.sc, 0, &IID_ID3D11Texture2D, (void **)&bb))) { dump_tex(bb, "leiasr-woven.bmp", 1); ID3D11Texture2D_Release(bb); }
+        }
         child_show(true);
         IDXGISwapChain1_Present(L.sc, 0, 0);
         D3D11_QUERY_DESC qd = {.Query = D3D11_QUERY_EVENT};
@@ -508,8 +611,10 @@ void vk_leiasr_after_present(void) {
     uint64_t now = plat_now_ns();
     if (lg() && now - L.log_ns > 2000000000ull) {
         L.log_ns = now;
-        LOG("[leiasr] 2 s: %llu woven, %llu not weavable, %llu waits for the GPU\n", (unsigned long long)L.n_weaves,
-            (unsigned long long)L.n_cannot, (unsigned long long)L.n_waits);
+        LOG("[leiasr] 2 s: %llu woven, %llu not weavable, %llu waits for the GPU; %llu eye samples, last left %d %d %d right %d %d %d mm\n",
+            (unsigned long long)L.n_weaves, (unsigned long long)L.n_cannot, (unsigned long long)L.n_waits,
+            (unsigned long long)atomic_exchange(&g_eye_samples, 0), atomic_load(&g_eye_mm[0]), atomic_load(&g_eye_mm[1]), atomic_load(&g_eye_mm[2]),
+            atomic_load(&g_eye_mm[3]), atomic_load(&g_eye_mm[4]), atomic_load(&g_eye_mm[5]));
         L.n_weaves = L.n_cannot = L.n_waits = 0;
     }
 }

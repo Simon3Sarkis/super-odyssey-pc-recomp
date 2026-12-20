@@ -842,6 +842,16 @@ $(NSZ_TEST): tests/nsz_test.c runtime/nxpkg.c runtime/nxcrypto.c runtime/nxpkg.h
 test-nsz: $(NSZ_TEST)
 	$(NSZ_TEST)
 
+# The runtime's AVX-512 functions (runtime/wide512.c) against plain C versions of them: tests/wide512_test.c (skips
+# on a CPU without AVX-512).
+WIDE512_TEST := $(B)/test_wide512$(if $(filter windows,$(PLATFORM)),.exe)
+$(WIDE512_TEST): tests/wide512_test.c runtime/wide512.c runtime/wide512.h runtime/rt.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -g -Wall -Wextra -Iruntime $(OSFLAGS) -o $@ tests/wide512_test.c runtime/wide512.c
+.PHONY: test-wide512
+test-wide512: $(WIDE512_TEST)
+	$(WIDE512_TEST)
+
 # Temporal upscaler render-size tests (DLSS / FSR / XeSS scaling ratios and aspect ratio uniformity).
 TEMPORAL_SCALE_TEST := $(B)/test_temporal_scale$(if $(filter windows,$(PLATFORM)),.exe)
 $(TEMPORAL_SCALE_TEST): tests/temporal_scale_test.c runtime/nvn/vulkan/temporal_scale.h

@@ -6,7 +6,7 @@
 // the second draw is an extra draw, as at 120 FPS - no gameplay tick, the texture allocator reset), and at
 // StageScene::drawMain's camera copy (odyssey_camera_draw) each draw's eye and target are moved half the eyes'
 // separation along the camera's right vector, the view matrix is made again by the game's own sead::LookAtCamera, and
-// its x row is sheared by the z row (x' = x + k z): that is the asymmetric frustum of a parallel-axis stereo camera -
+// the scene projection gets a horizontal offset (x' = x + k z): the asymmetric frustum of a parallel-axis stereo camera -
 // the point at the convergence distance lands on the same screen column in both eyes, the far distance a fixed
 // parallax apart (the setting "3D depth": that parallax as a share of the picture's width). Everything the game
 // computes from its camera (culling, the deferred lighting, fog, the sun's shadow cascades, screen-space effects) then
@@ -22,7 +22,8 @@ typedef struct Cpu Cpu;
 bool odyssey_stereo_on(void);
 // (odyssey_camera_draw) the LookAtCamera copy `cam` (sead::Camera: view matrix at +8, eye / target / up at +0x38, the
 // nine floats `pose`) placed for `eye` (0 left, 1 right) and its view matrix made (update_matrix: sead::LookAtCamera::
-// doUpdateMatrix) and sheared for the convergence. scene: the StageScene (its projection is read for the field of view).
+// doUpdateMatrix), the scene's projection offset for the convergence until odyssey_stereo_draw_end.
+// scene: the StageScene (its projection is read for the field of view).
 void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update_matrix, float *pose, int eye);
 // (hle/odyssey_120.c stage_draw) the camera placed for the eye before the game's graphics preparation, and the shadow
 // director's camera after it: view = the camera's matrix and eye / target / up (0x54 bytes) from before the eye

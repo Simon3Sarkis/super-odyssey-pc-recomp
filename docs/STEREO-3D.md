@@ -43,8 +43,8 @@ warp, loading) show flat for the moment.
 - **Two cameras from the game's own camera.** At the point where `StageScene::drawMain` makes its private copy of the
   camera for the frame (the hook the 120 FPS mode uses too, `runtime/hle/odyssey_120.c odyssey_camera_draw`), each
   draw's eye and target are moved half the eyes' separation along the camera's right vector and the view matrix is made
-  again by the game's `sead::LookAtCamera`. The convergence is an asymmetric frustum, applied as a shear of the view
-  matrix's x row by its z row (x' = x + k z): the point at the convergence distance lands on the same screen column in
+  again by the game's `sead::LookAtCamera`. The convergence is an asymmetric frustum: the scene
+  projection's own horizontal offset (x' = x + k z; "The fog" below says why not in the view matrix): the point at the convergence distance lands on the same screen column in
   both eyes, the far distance a fixed parallax apart. Everything the game derives from its camera - frustum culling,
   the deferred lighting's position reconstruction, fog, the sun's shadow cascades, screen-space effects, the lens flare's
   occlusion test - uses the same matrix, so each eye is self-consistent. (`runtime/hle/odyssey_stereo.c`)
@@ -161,6 +161,29 @@ offset); the right eye reusing the left eye's maps (`ODYSSEY_SHADOW_REUSE`: the 
 fit, and the shadows shift); less depth bias on the map (no effect). At Very high the Odyssey's shadow also thins out
 at some angles in 2D - the map is simply coarse there - and 3D now does exactly the same.
 
+## The fog: the convergence in the projection
+
+Until 2026-12-19 the convergence was a shear of the view matrix (row 0 += k x row 2). The picture was right, but parts of
+the game take the view matrix for a pure rotation and invert it by transposing it. The full-screen fog does (fragment
+shader `a115b903a03c36b9`, its block 12: the world's up axis in view space and the camera's height), and the height came
+out wrong by k x (the z row's y) x (the view matrix's x translation) - up in one eye, down in the other, and more the
+further a place is from the stage's origin. Read from the draws in the Lake Kingdom's zipper room (`FastenerExStage`),
+the camera at height 3904.6: 3855.5 in the left eye, 3953.7 in the right. The fog's upper edge there is only some 140
+units deep, so at a height near it the left eye had thick fog and the right eye none (owner's report).
+
+Now the eye's offset goes into the scene's `sead::PerspectiveProjection` (its offset, +0xb4; k x P00 / 2) for the length
+of the draw (`projection_offset`, `projection_restore`, hle/odyssey_stereo.c) and the view matrix stays a rotation and a
+translation. `StageScene::drawMain` builds its own projection from the scene projection's fields, the offset included;
+editing that projection's finished *matrices* is what never reached a draw. The shadow director still gets the
+projection as the game made it. DLSS / FSR's camera and the ambient occlusion read the same projection (gtao.c has the
+off-centre terms). Both eyes now have the height 3904.57.
+
+Measured with the camera turned in steps on the room's lower ledge (Mario at 5800, 400, -6800), matched runs, blocks of
+each eye matched to the 2D picture and counted where the brightness is off by more than 4 of 255: with the shear 48 % of
+the blocks in the left eye and 46 % in the right, now 0.8 % and 0.7 %; left against right up to 71 % before, 0 % now. The
+same on 1.0.0 (left against right 0 %; against 2D the drifting fog pattern itself is at another moment there). The Sand
+Kingdom's town and the flight to the Lake Kingdom: as before. `ODYSSEY_STEREO_SHEAR=1`: the shear, as before.
+
 ## A new scene
 
 Pairs need the frame's second draw, and on 1.4.1 extra draws are held off while a scene sets itself up (an extra draw
@@ -208,7 +231,7 @@ twice per frame, so the rate halves. Either way the budget to plan for is about 
 
 ## Testing
 
-`ODYSSEY_LOG_STEREO=1` logs the convergence, eye offset and shear every 2 s, every change between pairs and flat
+`ODYSSEY_LOG_STEREO=1` logs the convergence, eye offset and off-axis amount every 2 s, every change between pairs and flat
 frames and, every 600 window frames, how many were pairs; `ODYSSEY_STEREO_DEPTH=<percent>` overrides the depth (0: both
 eyes from one camera - what still differs between the halves is not parallax); `ODYSSEY_LOG_LEIASR=1` the weaver's steps, per-second counts and the tracked eye positions;
 `ODYSSEY_LEIASR_DUMP=<n>` writes, from the nth weave and for three in a row, what Direct3D sees - `leiasr-eyes-0..2.bmp`

@@ -1835,6 +1835,7 @@ void vk_save_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) 
 // ================================================================== game presentation (metal.m backend_present)
 // Draws the game's image into the window with the widescreen crop, then the overlay menu.
 extern void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, float vw, float vh, const float pv[8]);
+extern void vk_present_draw_eyes(VkCommandBuffer cb, TexBackend *b, float vx, float vy, float vw, float vh, const float pv[8]);
 void renderer_submit(void);
 void renderer_set_scale(float sx, float sy);
 uint64_t renderer_present_count(void);
@@ -1947,7 +1948,7 @@ static bool compose(TexBackend *w, TexBackend *src, const float v[4], const floa
     vkCmdSetScissor(cb, 0, 1, &sc);
     comp.on = true, comp.view = view, comp.ext = ext;
     g_present_out = g_vk.sc_hdr ? 1 : 0;
-    vk_present_draw(cb, src, v[0], v[1], v[2], v[3], pv);
+    vk_present_draw_eyes(cb, src, v[0], v[1], v[2], v[3], pv);  // (stereo 3D: both eyes; else the picture)
     comp.on = false;
     cb = vk_cmd();
     vk_end_color_pass(cb);
@@ -2032,7 +2033,9 @@ static VkSemaphore fast_acq[FAST_N];
 static int fast_i;
 static bool present_fast(TexBackend *w) {
     if (!menu_overlay_lockfree() || g_need_recreate || !g_vk.swapchain) return false;
-    if (g_vk.sc_hdr && menu_stats_visible()) return false;  // (HDR: the overlay needs its own pass - the usual way)
+    extern bool vk_stereo_window_split(void);
+    // (HDR, and stereo 3D's split window, whose halves each take the overlay: it needs its own pass - the usual way)
+    if ((g_vk.sc_hdr || vk_stereo_window_split()) && menu_stats_visible()) return false;
     int ww, wh;
     SDL_GetWindowSizeInPixels(window, &ww, &wh);
     VkExtent2D e = g_vk.sc_extent;

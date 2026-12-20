@@ -14205,6 +14205,7 @@ void vk_stereo_keep_left(TexBackend *b, const float v[4], const float pv[8]) {
     static const float black4[4] = {0, 0, 0, 1};
     dq_sync();
     vk_begin_color_pass(cb, fmt, post_view(d), VK_IMAGE_LAYOUT_GENERAL, (VkExtent2D){w, h}, VK_ATTACHMENT_LOAD_OP_CLEAR, black4);
+    vkCmdSetScissor(cb, 0, 1, &(VkRect2D){{0, 0}, {w, h}});  // (a new command buffer has none, an old one the last pass's)
     int out = g_present_out;
     g_present_out = 2;  // (as it is: the Colour settings apply when it reaches the window)
     present_view_fmt(cb, fmt, src, 0, 0, (float)w, (float)h, pv);

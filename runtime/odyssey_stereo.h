@@ -29,6 +29,8 @@ void odyssey_stereo_camera(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update
 // director's camera after it: view = the camera's matrix and eye / target / up (0x54 bytes) from before the eye
 void odyssey_stereo_camera_only(Cpu *c, uint64_t scene, uint64_t cam, uint64_t update_matrix, float *pose, int eye);
 void odyssey_stereo_shadow_fit(uint64_t scene, uint64_t cam, const void *view);
+// (stage_draw, after the preparation) the mirrors' cameras and lookups for the eye the scene's camera is placed for
+void odyssey_stereo_mirror(Cpu *c, uint64_t scene);
 // (hle/odyssey_120.c proc_draw, after the frame's draw) the shadow director's stored-camera mode off again
 void odyssey_stereo_draw_end(void);
 // The convergence distance in effect (the screen plane, game units), for the overlay and the log

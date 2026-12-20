@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { RQ_EXEC = 1, RQ_FENCE, RQ_FRAME, RQ_PRESENT, RQ_DLSS_CAMERA, RQ_ODYSSEY_POSE, RQ_CPU_TEXEL, RQ_PAINT_WRITE, RQ_EXTRA_FRAME, RQ_TEX_DESTROY, RQ_STEREO_EYE };
+enum { RQ_EXEC = 1, RQ_FENCE, RQ_FRAME, RQ_PRESENT, RQ_DLSS_CAMERA, RQ_ODYSSEY_POSE, RQ_CPU_TEXEL, RQ_PAINT_WRITE, RQ_EXTRA_FRAME, RQ_TEX_DESTROY, RQ_STEREO_EYE, RQ_GUEST_WRITE };
 typedef struct { uint64_t addr, size; int heap; } RqPaintWrite;  // (heap: malloc'd by the sender, freed once run)
 typedef struct {
     uint64_t addr;
@@ -23,6 +23,10 @@ typedef struct {
 } RqCpuTexel;
 bool rq_enabled(void);                            // (ODYSSEY_RENDER_THREAD=0: no; macOS: no)
 bool rq_on_thread(void);                          // the caller is the render thread
+// RQ_GUEST_WRITE: the same 64 bytes to each of a few places in guest memory, in order with the lists (a uniform matrix
+// that one draw has otherwise than the next: the stereo mirror, hle/odyssey_stereo.c). malloc'd by the sender, freed once run.
+typedef struct { uint64_t addr[16]; int n; uint8_t data[64]; } RqGuestWrite;
+void rq_guest_write(RqGuestWrite *w);             // queued, or done at once without a render thread
 uint64_t rq_push(int type, void *p, uint64_t a);  // queued; returns its ticket
 void rq_wait(uint64_t ticket);                    // until that item is done
 // A paint map ask (RQ_CPU_TEXEL) run as soon as the render thread has done the last queued item that may write a

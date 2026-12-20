@@ -14151,6 +14151,7 @@ void renderer_stereo_eye(int eye) {
     g_stereo_eye = eye;
     guest_copy_flush();
 }
+void renderer_guest_copies_drop(void) { guest_copy_flush(); }  // (rqueue.c: guest memory was written between two lists)
 int vk_stereo_eye(void) { return g_stereo_eye; }
 // The 3D mode in effect for the window (STEREO_*, 0: off)
 int vk_stereo_mode(void) {

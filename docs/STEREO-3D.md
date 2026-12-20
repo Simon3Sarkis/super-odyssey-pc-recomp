@@ -184,6 +184,31 @@ the blocks in the left eye and 46 % in the right, now 0.8 % and 0.7 %; left agai
 same on 1.0.0 (left against right 0 %; against 2D the drifting fog pattern itself is at another moment there). The Sand
 Kingdom's town and the flight to the Lake Kingdom: as before. `ODYSSEY_STEREO_SHEAR=1`: the shear, as before.
 
+## The mirror
+
+The Odyssey's cabin has a mirror (`HomeMirror`). `al::ShaderMirrorDirector` reflects the scene's camera in it once a
+tick; `al::ViewRenderer::drawMirror` draws the room from there with the *draw's* projection; the glass looks that picture
+up through projection x mirror camera, a matrix `al::MirrorActorBase::control` writes into the mirror's material, once a
+tick too. In 3D the picture was drawn with the eye's off-centre projection and looked up with the centred one: the
+reflection slid sideways, the other way in each eye and past the picture's edge in the right one, and both eyes had the
+one reflection, with no depth of its own.
+
+`odyssey_stereo_mirror` (hle/odyssey_stereo.c) runs for each eye's draw, the scene's camera and projection being the
+eye's: the game's own function makes the mirror's camera again, the scene's view 1 (where the lookup takes its projection
+from) gets the eye's projection for as long, the mirror's `control` runs again and its material is written to the GPU's
+buffers again (`nn::g3d::ModelObj::CalculateMaterial` - the game does that once a tick, so without it the new matrix never
+arrived). Both eyes' draws read the same buffer, so the render thread has to run what is queued first (`rq_drain`).
+Doing so for every eye cost the cabin 165 -> 148 FPS (4K, a pair a frame), so that is done once for a mirror's model:
+the place of the matrix in the material's buffers is found then, and from the next draw on the render thread writes the
+eye's matrix there, in order with the lists (`RQ_GUEST_WRITE`). Scenes without a mirror return first. The functions' addresses are in the code for both game versions; the director's
+layout is the same in both. `ODYSSEY_STEREO_MIRROR=0`: as before.
+
+The mirror's picture is small and its edges are hard, so it also showed a wobble of the auto convergence (0.1 % from frame
+to frame, from the picture's depth) as flickering edges: at rest the screen plane now holds until its target is 2 % away
+(`convergence_update`).
+
+Test: `ODYSSEY_WARP=HomeShipInsideStage@1500`, the mirror is at the right of the cabin's fixed view.
+
 ## A new scene
 
 Pairs need the frame's second draw, and on 1.4.1 extra draws are held off while a scene sets itself up (an extra draw

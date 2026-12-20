@@ -792,7 +792,7 @@ static void stage_draw(Cpu *c) {
             prepare_extra_draw(c, "stage (the left eye's)", &logged_left);
         }
     }
-    if (eye_cam) odyssey_stereo_shadow_fit(c->x[0], eye_cam, cam_view);
+    if (eye_cam) odyssey_stereo_shadow_fit(c->x[0], eye_cam, cam_view), odyssey_stereo_mirror(c, c->x[0]);
     original_stage_draw(c);
     if (eye_cam) memcpy((void *)(uintptr_t)(eye_cam + 8), cam_was, sizeof cam_was);
     g_pre_eye = false;
@@ -819,6 +819,7 @@ static void live_eye_begin(Cpu *c, LiveEye *le) {
     memcpy(le->was, (const void *)(uintptr_t)(cam + 8), sizeof le->was);
     le->cam = cam;
     odyssey_stereo_camera(c, scene, cam, camera_matrix_any, (float *)(uintptr_t)(cam + 0x38), stereo_eye);
+    odyssey_stereo_mirror(c, scene);
 }
 static void live_eye_end(LiveEye *le) {
     if (le->cam) memcpy((void *)(uintptr_t)(le->cam + 8), le->was, sizeof le->was);

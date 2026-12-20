@@ -20,6 +20,8 @@
 #include "../hle.h"
 #include "../settings.h"
 #include "../odyssey_stereo.h"
+#include "../odyssey_v141.h"
+#include "../nvn/rqueue.h"
 
 bool odyssey_stereo_on(void) {
 #ifdef __APPLE__
@@ -151,8 +153,14 @@ static float convergence_update(const float *pose, int eye) {
     float own = weak ? 0.0f : dist;  // (the camera's own word: its target's distance)
     bool cut = !have || weak != was_weak || travel > 400.0f * 400.0f || (!weak && fabsf(own - last_own) > 0.5f * fmaxf(own, last_own));
     if (cut) settle = 8;
+    // At rest the plane holds still until its target is 2% away: the picture's depth wobbles a little from frame to frame,
+    // and each wobble moved both eyes by a hair - too little to see in the scene, but the edges in the low-resolution
+    // picture of the Odyssey's mirror flickered with it.
+    static bool resting;
+    if (settle > 0 || fabsf(target - g_convergence) > 0.02f * g_convergence) resting = false;
+    else if (fabsf(target - g_convergence) < 0.003f * g_convergence) resting = true;
     if (settle > 0) settle--, g_convergence = target;
-    else g_convergence += (target - g_convergence) * (1.0f - expf(-dt / 0.35f));
+    else if (!resting) g_convergence += (target - g_convergence) * (1.0f - expf(-dt / 0.35f));
     memcpy(last_eye, pose, sizeof last_eye);
     last_own = own, was_weak = weak;
     last_ns = now;
@@ -249,9 +257,179 @@ static void shadow_fit_shared(uint64_t scene, uint64_t cam, const void *view) {
     *(uint8_t *)(uintptr_t)g_flag_at = 1;
 }
 
+// The mirrors (the Odyssey's cabin: the Mirror actor HomeMirror). al::ShaderMirrorDirector holds two cameras, each the
+// scene's camera reflected in its mirror actor, made once a tick; al::ViewRenderer::drawMirror draws the room from the
+// one in use with the draw's own projection; and the glass looks that picture up through projection x mirror camera, a
+// matrix the mirror actor's control writes into its material, once a tick as well. In 3D the picture was then drawn
+// with the eye's off-centre projection and looked up with the centred one - the reflection slid sideways, the other way
+// in each eye, past the picture's edge in one - and both eyes had the one reflection.
+// So for each eye's draw, the scene's camera and projection being the eye's: the director's cameras are made again by
+// the game's own function, and the mirror actors' control is run again. Same layout in 1.0.0 and 1.4.1 but for the
+// director's place in the graphics system (+0xc8 / +0xd0): the cameras at +0x4a30 and +0x4a90 (sead::LookAtCamera), the
+// actors at +0x4af0 and +0x4af8, the parameters at [[+0x4a28] + 0x10] (the planes' offsets at [+0x30], [+0x38] + 0x6c;
+// portal mode at [+0x60] + 0x6c: its cameras are made otherwise and left as they are).
+// The material reaches the GPU's memory once a tick (al::ModelCtrl::updateModelDrawBuffer), into the tick's one of its
+// buffers, which both eyes' draws read: so it is written again here (nn::g3d::ModelObj::CalculateMaterial, for each
+// buffer), after the render thread has run what is queued - the other eye's draws read the same memory.
+// That wait for each eye cost the cabin a tenth of its frame rate (165 -> 148 FPS at 4K), so it is done once for a
+// mirror's model: where the matrix landed in the buffers is looked up then (mirror_learn), and from the next draw on the
+// matrix is made here and written there by the render thread, in order with the lists (rq_guest_write). Where it isn't
+// found, each draw waits.
+// ODYSSEY_STEREO_MIRROR=0 (tests): as before.
+typedef struct { uint64_t model; int mats, buffers, found; int16_t at[16]; bool transposed[16]; } MirrorPlace;
+static uint64_t mirror_buffer(Cpu *c, uint64_t material, int b, uint64_t *size) {  // the CPU's address of a material's uniforms
+    *size = *(uint64_t *)(uintptr_t)(material + 0x60);
+    uint64_t blocks = *(uint64_t *)(uintptr_t)(material + 0x40);
+    if (!(*(uint8_t *)(uintptr_t)(material + 8) & 1) || *size < 64 || *size > 0x8000 || !guest_ptr(blocks, 0x48 * 4)) return 0;
+    Cpu probe = *c;
+    probe.x[0] = blocks + 0x48 * (uint64_t)b;
+    guest_call(&probe, loader_main_is_v141() ? ODYSSEY_V141_BUFFER_MAP : 0x7000ae6e40ull);
+    return guest_ptr(probe.x[0], *size) ? probe.x[0] : 0;
+}
+// the matrix the glass looks the picture up with: projection x the mirror's camera (rows; as control makes it)
+static void mirror_matrix(const float *p, const float *v, float m[16]) {
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < 4; k++)
+            m[4 * r + k] = p[4 * r] * v[k] + p[4 * r + 1] * v[4 + k] + p[4 * r + 2] * v[8 + k] + (k == 3 ? p[4 * r + 3] : 0.0f);
+}
+static void mirror_learn(Cpu *c, MirrorPlace *pl, uint64_t model, int buffers, const float m[16]) {
+    memset(pl, 0, sizeof *pl);
+    pl->model = model, pl->buffers = buffers, pl->mats = *(uint16_t *)(uintptr_t)(model + 0x32);
+    uint64_t mats = *(uint64_t *)(uintptr_t)(model + 0x48);
+    float big = 0.0f;
+    for (int i = 0; i < 16; i++) big = fmaxf(big, fabsf(m[i]));
+    for (int i = 0; i < pl->mats && i < 16; i++) {
+        pl->at[i] = -1;
+        uint64_t size, at = guest_ptr(mats, 0x80 * 16) ? mirror_buffer(c, mats + 0x80 * (uint64_t)i, 0, &size) : 0;
+        for (uint64_t o = 0; at && o + 64 <= size && pl->at[i] < 0; o += 16)
+            for (int t = 0; t < 2; t++) {
+                const float *f = (const float *)(uintptr_t)(at + o);
+                bool same = true;
+                for (int k = 0; k < 16 && same; k++) {
+                    float want = t ? m[4 * (k & 3) + (k >> 2)] : m[k];
+                    same = fabsf(f[k] - want) <= 1e-4f * fabsf(want) + 1e-6f * big;
+                }
+                if (same) { pl->at[i] = (int16_t)o, pl->transposed[i] = t, pl->found++; break; }
+            }
+    }
+    if (pl->mats > 16) pl->found = 0;
+    LOG("[stereo] mirror: %d material(s), %d buffers, the lookup matrix found in %d\n", pl->mats, buffers, pl->found);
+}
+static bool mirror_queue(Cpu *c, const MirrorPlace *pl, const float m[16]) {
+    uint64_t mats = *(uint64_t *)(uintptr_t)(pl->model + 0x48);
+    if (!guest_ptr(mats, 0x80 * 16)) return false;
+    RqGuestWrite *w[2] = {calloc(1, sizeof **w), calloc(1, sizeof **w)};
+    bool ok = w[0] && w[1];
+    for (int i = 0; i < pl->mats && ok; i++) {
+        if (pl->at[i] < 0) continue;
+        RqGuestWrite *q = w[pl->transposed[i]];
+        for (int b = 0; b < pl->buffers && ok; b++) {
+            uint64_t size, at = mirror_buffer(c, mats + 0x80 * (uint64_t)i, b, &size);
+            ok = at && (uint64_t)pl->at[i] + 64 <= size && q->n < 16;
+            if (ok) q->addr[q->n++] = at + (uint64_t)pl->at[i];
+        }
+    }
+    for (int t = 0; t < 2; t++) {
+        if (!ok || !w[t]->n) { free(w[t]); continue; }
+        float f[16];
+        for (int k = 0; k < 16; k++) f[k] = t ? m[4 * (k & 3) + (k >> 2)] : m[k];
+        memcpy(w[t]->data, f, sizeof f);
+        rq_guest_write(w[t]);
+    }
+    return ok;
+}
+static uint64_t g_mirror_at;          // the director whose cameras are an eye's now; 0: none
+static uint8_t g_mirror_was[0xc0];
+static void mirror_restore(void) {
+    if (g_mirror_at) memcpy((void *)(uintptr_t)(g_mirror_at + 0x4a30), g_mirror_was, sizeof g_mirror_was);
+    g_mirror_at = 0;
+}
+void odyssey_stereo_mirror(Cpu *c, uint64_t scene) {
+    static int on = -1;
+    static bool v141;
+    static uint64_t get_projection;
+    if (on < 0) {
+        const char *e = getenv("ODYSSEY_STEREO_MIRROR");
+        on = !(e && !atoi(e));
+        v141 = loader_main_is_v141();
+        get_projection = loader_find_symbol("_ZN2al13getProjectionEPKNS_10IUseCameraEi");
+    }
+    mirror_restore();
+    if (!on || !g_projection || !get_projection || !guest_ptr(scene, 0x98)) return;
+    uint64_t kit = *(uint64_t *)(uintptr_t)(scene + 0x90);
+    if (!guest_ptr(kit, 0x40)) return;
+    uint64_t gfx = *(uint64_t *)(uintptr_t)(kit + 0x38);
+    if (!guest_ptr(gfx, 0xd8)) return;
+    uint64_t md = *(uint64_t *)(uintptr_t)(gfx + (v141 ? 0xd0 : 0xc8));
+    if (!guest_ptr(md, 0x4b08)) return;
+    const uint64_t *actor = (const uint64_t *)(uintptr_t)(md + 0x4af0);
+    if (!actor[0] && !actor[1]) return;  // (no mirror here)
+    uint64_t look_at = *(uint64_t *)(uintptr_t)(md + 0x4a30);
+    if (look_at != *(uint64_t *)(uintptr_t)(md + 0x4a90) || !guest_ptr(look_at, 0x28)) return;
+    uint64_t param = *(uint64_t *)(uintptr_t)(md + 0x4a28);
+    if (!guest_ptr(param, 0x18)) return;
+    param = *(uint64_t *)(uintptr_t)(param + 0x10);
+    if (!guest_ptr(param, 0x68)) return;
+    uint64_t portal = *(uint64_t *)(uintptr_t)(param + 0x60);
+    if (!guest_ptr(portal, 0x70)) return;
+    memcpy(g_mirror_was, (const void *)(uintptr_t)(md + 0x4a30), sizeof g_mirror_was);
+    g_mirror_at = md;
+    Cpu probe = *c;
+    // (the mirror's lookup takes its projection from the scene's view 1: the eye's for as long)
+    probe.x[0] = scene + 0x18, probe.x[1] = 1;
+    guest_call(&probe, get_projection);
+    uint64_t p1 = probe.x[0];
+    uint8_t p1_was[0xbc - 8];
+    bool own = p1 != g_projection && guest_ptr(p1, 0xbc) && *(uint64_t *)(uintptr_t)p1 == *(uint64_t *)(uintptr_t)g_projection;
+    if (own) {
+        memcpy(p1_was, (const void *)(uintptr_t)(p1 + 8), sizeof p1_was);
+        memcpy((void *)(uintptr_t)(p1 + 8), (const void *)(uintptr_t)(g_projection + 8), sizeof p1_was);
+    }
+    for (int i = 0; i < 2; i++) {
+        if (!guest_ptr(actor[i], 0x110)) continue;
+        uint64_t plane = *(uint64_t *)(uintptr_t)(param + 0x30 + 8 * i);
+        if (!*(uint8_t *)(uintptr_t)(portal + 0x6c) && guest_ptr(plane, 0x70)) {
+            probe = *c;
+            probe.x[0] = md + 0x4a30 + 0x60 * i, probe.x[1] = actor[i];
+            memcpy(&probe.v[0], (const void *)(uintptr_t)(plane + 0x6c), 4);
+            guest_call(&probe, v141 ? 0x7000789aa0ull : 0x7000a07bacull);
+        }
+        uint64_t keeper = *(uint64_t *)(uintptr_t)(actor[i] + 0x88);  // al::ModelKeeper, its al::ModelCtrl, its ModelObj
+        uint64_t ctrl = guest_ptr(keeper, 0x18) ? *(uint64_t *)(uintptr_t)(keeper + 0x10) : 0;
+        uint64_t model = guest_ptr(ctrl, 0x160) ? *(uint64_t *)(uintptr_t)ctrl : 0;
+        int buffers = model ? *(int *)(uintptr_t)(ctrl + 0x158) : 0;
+        if (!guest_ptr(model, 0x50) || buffers < 1 || buffers > 4) continue;
+        float m[16];
+        mirror_matrix((const float *)(uintptr_t)(g_projection + 0x4c), (const float *)(uintptr_t)(md + 0x4a30 + 0x60 * i + 8), m);
+        static MirrorPlace place[2];
+        MirrorPlace *pl = &place[i];
+        bool known = pl->model == model && pl->buffers == buffers && pl->mats == *(uint16_t *)(uintptr_t)(model + 0x32);
+        if (known && pl->found && !*(uint8_t *)(uintptr_t)(portal + 0x6c) && mirror_queue(c, pl, m)) continue;
+        if (rq_enabled()) rq_drain();
+        probe = *c;
+        probe.x[0] = actor[i];
+        guest_call(&probe, v141 ? 0x700078a830ull : 0x7000a08bd4ull);  // al::MirrorActorBase::control
+        for (int b = 0; b < buffers; b++) {
+            probe = *c;
+            probe.x[0] = model, probe.x[1] = (uint64_t)b;
+            guest_call(&probe, v141 ? 0x70008f5e04ull : 0x7000b1a44cull);
+        }
+        if (!known) mirror_learn(c, pl, model, buffers, m);
+    }
+    if (own) memcpy((void *)(uintptr_t)(p1 + 8), p1_was, sizeof p1_was);
+    static int lg = -1;
+    if (lg < 0) lg = getenv("ODYSSEY_LOG_STEREO") ? 4 : 0;
+    if (lg > 0) {
+        lg--;
+        const float *a = (const float *)(g_mirror_was + 0x38), *b = (const float *)(uintptr_t)(md + 0x4a30 + 0x38);
+        LOG("[stereo] mirror: camera %.2f %.2f %.2f -> %.2f %.2f %.2f, view 1 has %s projection\n", a[0], a[1], a[2], b[0], b[1], b[2], own ? "its own" : "the scene's");
+    }
+}
+
 // (hle/odyssey_120.c proc_draw, after the frame's draw) the scene's projection as the game made it, and the shadow
 // director's own behaviour again
 void odyssey_stereo_draw_end(void) {
+    mirror_restore();
     projection_restore();
     if (g_flag_at) { *(uint8_t *)(uintptr_t)g_flag_at = g_flag_was; g_flag_at = 0; }
 }

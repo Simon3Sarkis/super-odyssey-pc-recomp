@@ -1444,7 +1444,7 @@ static void tab_display(void) {
 #endif
 #ifndef __APPLE__
     // Stereoscopic 3D (runtime/hle/odyssey_stereo.c: the scene drawn twice a frame from two cameras; nvn/vulkan/exec.c
-    // the two pictures in the window; nvn/vulkan/leiasr.c the Leia SR weaver)
+    // the two pictures in the window; nvn/vulkan/leiasr.c and leiasr_linux.c the Leia SR weaver)
     opt_section("3D display");
     {
         static const char *modes[] = {"Off", "Side by side", "Over / under", "LeiaSR (SpatialLabs, Odyssey 3D)"};
@@ -1458,7 +1458,11 @@ static void tab_display(void) {
                            "upscalers (DLSS / FSR / XeSS) are off while 3D is on. Changes at once.");
         const char *st = vk_leiasr_status();
         if (g_settings.stereo_mode == STEREO_LEIASR && st && *st) d += std::string("\n\n") + tr("LeiaSR: ") + st;
+#ifdef __linux__
+        else if (!avail[STEREO_LEIASR]) d += std::string("\n\n") + tr("LeiaSR needs Leia's LeiaSR runtime for Linux installed (x86-64, 1.39 or later).");
+#else
         else if (!avail[STEREO_LEIASR]) d += std::string("\n\n") + tr("LeiaSR needs the SpatialLabs or Samsung Odyssey 3D software installed.");
+#endif
         opt_choice_avail("3D display", &g_settings.stereo_mode, modes, STEREO_COUNT, STEREO_OFF, d.c_str(), avail);
     }
     if (!g_settings.stereo_mode) opt_disable_next();

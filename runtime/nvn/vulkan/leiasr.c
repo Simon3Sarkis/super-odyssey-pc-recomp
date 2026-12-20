@@ -20,7 +20,7 @@
 // that read a texture is over before Vulkan writes it again.
 // ODYSSEY_LEIASR_DIR=<folder>: the runtime's bin folder, if it isn't in one of the usual places. ODYSSEY_LOG_LEIASR=1:
 // the steps, per-second counts and the tracked eyes. ODYSSEY_LEIASR_DUMP=<n>, ODYSSEY_LEIASR_SHARE=nt|kmt|keyed: below.
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(LEIASR_VK_TEST)  // (Linux: leiasr_linux.c)
 #define COBJMACROS
 #define INITGUID
 #include <windows.h>
@@ -530,11 +530,18 @@ static bool ensure(uint32_t w, uint32_t h) {
     return true;
 }
 
-// (exec.c vk_present_draw_eyes, inside the window's rendering) both eyes into the shared picture: left in the left half
-void vk_leiasr_compose(VkCommandBuffer cb, VkImageView left, const float lpv[8], VkImageView right, const float rpv[8],
+// (exec.c vk_present_draw_eyes, inside the window's rendering) both eyes into the shared picture: left in the left half.
+// false: the window itself takes the flat picture (the woven one goes over it)
+bool vk_leiasr_compose(VkCommandBuffer cb, VkImageView left, const float lpv[8], VkImageView right, const float rpv[8],
                        float vx, float vy, float vw, float vh) {
     uint32_t w = g_vk.sc_extent.width, h = g_vk.sc_extent.height;
-    if (!w || !h || !ensure(w, h)) return;
+    if (!w || !h) return false;
+    if (!L.ok || L.w != w || L.h != h) {  // (what it makes is cleared and laid out outside the window's rendering)
+        vk_frame_suspend();
+        bool ok = ensure(w, h);
+        vk_frame_resume();
+        if (!ok) return false;
+    }
     SharedPic *p = &L.pic[L.cur];
     if (p->done) {  // (the weave that read this picture must be over before it is written again)
         uint64_t t0 = plat_now_ns();
@@ -563,6 +570,7 @@ void vk_leiasr_compose(VkCommandBuffer cb, VkImageView left, const float lpv[8],
     p->seq = vk_pending_seq();
     p->composed = true;
     L.cur ^= 1;
+    return false;
 }
 
 // (device.c, after the window's present) the picture composed last frame woven and shown; the child window hidden
@@ -621,8 +629,4 @@ void vk_leiasr_after_present(void) {
         L.n_weaves = L.n_cannot = L.n_waits = 0;
     }
 }
-#else
-bool vk_leiasr_available(void) { return false; }
-const char *vk_leiasr_status(void) { return "Windows only"; }
-void vk_leiasr_after_present(void) {}
 #endif

@@ -539,6 +539,7 @@ void *vk_window_hwnd(void) {
     return NULL;
 #endif
 }
+void *vk_window_sdl(void) { return window; }  // (leiasr_linux.c)
 static void create_device(void) {
     uint32_t ne = 0;
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, NULL);
@@ -2851,17 +2852,17 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         }
         g_present_order = 2 * (total_frames + 1);  // (the present lock: vk_frame_begin's, until vk_frame_end)
         vk_frame_end(shot ? shot_path : NULL);
-#ifdef _WIN32
-        {   // LeiaSR (leiasr.c): the pair composed above is woven for the 3D display and shown over the window
-            extern int vk_stereo_mode(void);
+        {   // LeiaSR: the 3D display's lens; Windows (leiasr.c): the pair composed above woven and shown over the window
             extern void vk_leiasr_after_present(void);
-            vk_leiasr_after_present();  // (hides its window when the mode is off)
+            vk_leiasr_after_present();  // (Windows: hides its window when the mode is off)
         }
-#endif
         if (getenv("ODYSSEY_LOG_PRESENTS")) LOG("[present] %.3f game image (direct)\n", plat_now_ns() / 1e6);
         if (shot && shot_index == shot_count && getenv("ODYSSEY_EXIT_AFTER_SHOT")) { extern void sampler_flush(void); sampler_flush(); SL_TEST_EXIT(); fflush(stderr); _exit(0); }
     } else if (!handed && !async_done) {  // (an async present submitted already)
         renderer_submit();
+    } else if (async_done) {
+        extern void vk_leiasr_after_present(void);
+        vk_leiasr_after_present();
     }
     odyssey_pose_render_frame(NULL);
     extern void vk_prof_frame(uint64_t frame, uint64_t present_ns);

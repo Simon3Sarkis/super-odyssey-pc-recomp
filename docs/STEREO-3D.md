@@ -13,7 +13,7 @@ by its depth buffer - and the two pictures are shown in the format the display t
 |---|---|---|
 | **Side by side** | the left eye's picture squeezed into the left half, the right eye's into the right half | 3D TVs and projectors (choose their *side by side* input), head-mounted viewers that take SBS |
 | **Over / under** | the left eye's picture in the top half, the right eye's in the bottom half | 3D TVs and projectors with a *top and bottom* input |
-| **LeiaSR (SpatialLabs, Odyssey 3D)** | the game's own window stays flat; the 3D picture is woven for the lenticular screen by the display's runtime and laid over it | Acer SpatialLabs screens and laptops, Samsung Odyssey 3D monitors (Windows; their software - SpatialLabs Experience Center / Odyssey 3D Hub - must be running). Use borderless or windowed mode. |
+| **LeiaSR (SpatialLabs, Odyssey 3D)** | the 3D picture, woven for the lenticular screen by the display's runtime (Windows: laid over the game's own window, which stays flat) | Acer SpatialLabs screens and laptops, Samsung Odyssey 3D monitors. Windows: their software - SpatialLabs Experience Center / Odyssey 3D Hub - must be running; use borderless or windowed mode. Linux (x86-64): Leia's [LeiaSR runtime](https://github.com/LeiaInc/LeiaSR-Runtime) 1.39 or later, see below. |
 
 With a format the display doesn't take you see two pictures; nothing else changes.
 
@@ -61,7 +61,7 @@ warp, loading) show flat for the moment.
   the rate but never breaks a pair. Frame counts, pacing, screenshots and scripted inputs go by visual frames. In the
   side by side and over / under modes the settings menu and the overlays are drawn into both halves, squeezed, so they
   read on the 3D display (the live picture through the menu's hole is each half's own eye).
-- **LeiaSR.** The Leia SR runtime weaves for Direct3D and OpenGL, not Vulkan, so `runtime/nvn/vulkan/leiasr.c` makes a
+- **LeiaSR on Windows.** The Leia SR runtime the displays' software installs weaves for Direct3D and OpenGL, not Vulkan, so `runtime/nvn/vulkan/leiasr.c` makes a
   Direct3D 11 device on the same adapter, a texture shared between the two APIs (`VK_KHR_external_memory_win32`) into
   which the Vulkan side composes both eyes side by side at full size, and the runtime's `PredictingDX11Weaver` (with its
   eye tracking) renders the woven picture into a DXGI swapchain on a child window laid over the game's. The runtime is
@@ -80,6 +80,20 @@ warp, loading) show flat for the moment.
     0, 100, 600 mm), and while another window covers the game's (the taskbar over a window that isn't in front counts):
     not a fault. The runtime's own log says which: `C:\ProgramData\Simulated Reality\Applications\Super Odyssey PC
     Recomp\Log` ("Weaving is needed / not needed: ...").
+- **LeiaSR on Linux** (`runtime/nvn/vulkan/leiasr_linux.c`). Leia's Linux runtime has a C API with a Vulkan weaver, so
+  there is no second device or window: both eyes go side by side into one picture, the weaver records its pass into the
+  frame's command buffer, and the woven image is drawn pixel for pixel into the window, by the presenter thread or a
+  direct present. The library is loaded at run time, found as Leia's loader finds it (`SR_RUNTIME_PATH`, then the
+  `library_path` in `/etc/leia/sr/1/active_runtime.json`, then the library path); nothing of Leia's is in this repo or
+  needed for the build. With the menu open, without an SR display or without the runtime the window shows the flat picture.
+  - X11 and XWayland: the weaver reads the window's place from its X11 id. With a fractional desktop scale under XWayland
+    the window isn't in the panel's own pixels and the weave can't be right: use native Wayland full screen there
+    (`SDL_VIDEO_DRIVER=wayland`).
+  - Native Wayland doesn't tell a program where its window is: only a window that fills the 3D screen is woven.
+  - Not with HDR output. No arm64 (Leia has no runtime for it).
+  - **Not tried with Leia's runtime or a 3D screen yet**: our side of the API was run on Windows against a stand-in
+    library with the same functions (a test build, `-DLEIASR_VK_TEST`), with Vulkan validation on; Linux is built by CI.
+    `ODYSSEY_LOG_LEIASR=1` logs the steps, the pictures woven per two seconds and the tracked eyes.
 
 ## Scenes that aren't stages, and cameras without a target
 

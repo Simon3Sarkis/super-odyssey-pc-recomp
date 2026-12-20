@@ -69,9 +69,9 @@ extern const char *const g_language_names[N_LANGUAGES];  // for the menu ("Auto"
 
 enum { FG_OFF, FG_FSR, FG_DLSS, FG_COUNT };  // (frame_gen: AMD FSR - fsr3_sdk.c; NVIDIA DLSS - sl_glue.cpp)
 // Stereoscopic 3D (Display tab "3D display"; runtime/hle/odyssey_stereo.c draws the scene twice a frame from two cameras,
-// nvn/vulkan/exec.c puts the two pictures together, nvn/vulkan/leiasr.c weaves them for a LeiaSR display):
+// nvn/vulkan/exec.c puts the two pictures together, nvn/vulkan/leiasr.c / leiasr_linux.c weave them for a LeiaSR display):
 // SBS = side by side (each eye squeezed into half the width: 3D TVs and projectors), OU = over / under (half the
-// height each), LEIASR = the Leia SR runtime's weaver (Acer SpatialLabs, Samsung Odyssey 3D) through Direct3D 11
+// height each), LEIASR = the Leia SR runtime's weaver (Acer SpatialLabs, Samsung Odyssey 3D): Direct3D 11 on Windows, Vulkan on Linux
 enum { STEREO_OFF = 0, STEREO_SBS = 1, STEREO_OU = 2, STEREO_LEIASR = 3, STEREO_COUNT };
 static const char *const STEREO_NAMES[STEREO_COUNT] = {"off", "sbs", "ou", "leiasr"};
 enum { AUDIO_OUT_AUTO, AUDIO_OUT_STEREO, AUDIO_OUT_SURROUND, AUDIO_OUT_COUNT };  // (audio_output: Auto = 5.1 when the device has 6+ channels)
@@ -87,7 +87,7 @@ typedef struct {
     int antialias;       // AA_*: anti-aliasing of the game image before it is scaled to the window
     int dlss_mode, dlss_preset;  // Windows NVIDIA modes and model hints, applied during play
     bool temporal_off;   // the menu's Upscale method: Off (the default) - no temporal upscaler, whatever the modes below
-    int stereo_mode;        // STEREO_*: stereoscopic 3D output (Windows / Linux Vulkan; LeiaSR Windows only)
+    int stereo_mode;        // STEREO_*: stereoscopic 3D output (Windows / Linux Vulkan)
     float stereo_depth;     // 0.1..6 (%): the eyes' separation as the parallax of the far distance, in percent of the
                             // picture's width (1.5: 1.5% - comfortable on a monitor; a TV across the room takes more)
     bool stereo_auto_converge;  // on (default): the screen plane follows the camera's target (Mario, or what a cutscene

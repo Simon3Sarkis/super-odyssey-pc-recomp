@@ -115,9 +115,11 @@ libraries built and saved as `VK_KHR_pipeline_binary` data, before the first sta
 - Know where the time goes: on a Deck, scan 43-66 s, translation 159-241 s, library builds 215-539 s.
 - *Prepare again when the cache goes stale.* A driver update makes the driver refuse saved pipeline binaries, and a new
   version may translate shaders differently; a cache marked "prepared" once was trusted forever and every effect built
-  while playing. Record what the cache was made for (GPU vendor / device, driver version, program version) and ask to
-  prepare again when it differs (`runtime/nvn/vulkan/device.c prep_identity` - read from a short-lived Vulkan instance,
-  before the renderer starts).
+  while playing. Record what the cache was made for (GPU vendor / device, driver version, the Vulkan pipeline-cache
+  UUID, program version) and ask to prepare again when it differs (`runtime/nvn/vulkan/device.c prep_identity` - read
+  from a short-lived Vulkan instance, before the renderer starts). The saved `VkPipelineCache` itself is only handed to
+  a driver when its header names the same vendor, device and `pipelineCacheUUID`; a cache from another card or driver
+  (e.g. llvmpipe's) is ignored (`pcache_compatible`), and saved SPIR-V newer than the card's Vulkan version is remade.
 - *Use the whole CPU.* The driver's compile is CPU-bound: every core but one instead of at most 16 took a truly cold
   preparation (our cache deleted, the driver's disk cache redirected to an empty folder) from 136.7 s to 110.0 s on a
   32-thread CPU.

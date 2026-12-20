@@ -3159,10 +3159,14 @@ static void prep_identity(char out[128]) {
     if (!done) {  // (reuses probe_best_gpu: avoids a duplicate throwaway VkInstance on startup)
         done = true;
         VkPhysicalDeviceProperties best = {0};
-        if (probe_best_gpu(&best) && best.vendorID)
-            snprintf(id, sizeof id, "gpu %04x:%04x driver %u shaders %s.%d pbin %d dyn %d%s", best.vendorID, best.deviceID, best.driverVersion,
-                     PREP_ID, PREP_REV, pbin_wanted(best.vendorID), (int)dyn_state_wanted(best.vendorID, best.apiVersion, best.driverVersion),
-                     legacy_renderpass_wanted(best.vendorID, best.apiVersion, best.driverVersion) ? " rp 1" : "");
+        if (probe_best_gpu(&best) && best.vendorID) {
+            char uuid[33];
+            for (int i = 0; i < 16; i++) snprintf(uuid + i * 2, 3, "%02x", best.pipelineCacheUUID[i]);
+            snprintf(id, sizeof id, "gpu %04x:%04x driver %u shaders %s.%d pbin %d dyn %d%s uuid %s", best.vendorID, best.deviceID,
+                     best.driverVersion, PREP_ID, PREP_REV, pbin_wanted(best.vendorID),
+                     (int)dyn_state_wanted(best.vendorID, best.apiVersion, best.driverVersion),
+                     legacy_renderpass_wanted(best.vendorID, best.apiVersion, best.driverVersion) ? " rp 1" : "", uuid);
+        }
     }
     memcpy(out, id, 128);
 }
@@ -3233,7 +3237,7 @@ static bool prepare_due(bool log, char key[64]) {
     bool prepared = stat(PREPARED_MARK, &st) == 0;
     bool stale = false;
     if (cached && prepared && !pe && !requested) {
-        char want[128], have_id[128] = "", line[128];
+        char want[128], have_id[128] = "", line[128] = "";
         prep_identity(want);
         FILE *f = fopen(PREPARED_MARK, "r");
         if (f) {
@@ -3241,6 +3245,17 @@ static bool prepare_due(bool log, char key[64]) {
             fclose(f);
         }
         bool same = !want[0] || !strcmp(have_id, want);
+        // (1.4.13's mark has no pipeline-cache UUID yet: the same GPU, driver and shaders still fit; add it in place
+        // so no one prepares again just for the UUID)
+        if (!same && want[0] && have_id[0]) {
+            const char *u = strstr(want, " uuid ");
+            if (u && strlen(have_id) == (size_t)(u - want) && !strncmp(have_id, want, (size_t)(u - want))) {
+                same = true;
+                line[strcspn(line, "\r\n")] = 0;
+                FILE *mf = fopen(PREPARED_MARK, "w");
+                if (mf) { fprintf(mf, "%s\n%s\n", line, want); fclose(mf); }
+            }
+        }
         for (size_t i = 0; !same && i < sizeof prep_same_as / sizeof prep_same_as[0]; i++) {
             char now[40], old[160], *sh = strstr(want, " shaders ");
             snprintf(now, sizeof now, "%s.%d", PREP_ID, PREP_REV);

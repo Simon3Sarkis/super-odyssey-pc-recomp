@@ -830,6 +830,7 @@ static TexBackend *tex_backend(NvnTexture *t) {
             bool blit = keep && old && b->aspect == VK_IMAGE_ASPECT_COLOR_BIT && b->samples <= 1 && b->depth <= 1 &&
                         format_supports(old_format, VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
             uint64_t tc0 = !t_prefetch ? SDL_GetTicksNS() : 0;
+            vk_collect_dead();  // (hand completed dead images to the reaper before asking VMA for new memory at a new size)
             destroy_image(b);
             create_image(t, b);
             if (tc0) atomic_fetch_add_explicit(&g_tex_create_ns, SDL_GetTicksNS() - tc0, memory_order_relaxed);

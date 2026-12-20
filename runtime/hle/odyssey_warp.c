@@ -292,7 +292,9 @@ static void stage_scene_control(Cpu *c) {
     {
         extern void odyssey_hints_frame(Cpu *c, uint64_t holder, bool fresh);  // runtime/hle/odyssey_hints.c
         static uint64_t seen;
+        extern void odyssey_achievements_frame(Cpu *c, uint64_t holder, bool fresh);  // runtime/hle/odyssey_achievements.c
         odyssey_hints_frame(c, *(uint64_t *)(uintptr_t)(c->x[0] + STAGE_SCENE_HOLDER), seen != g_scene_start);
+        odyssey_achievements_frame(c, *(uint64_t *)(uintptr_t)(c->x[0] + STAGE_SCENE_HOLDER), seen != g_scene_start);
         seen = g_scene_start;
     }
     if (g_complete_at && now >= g_complete_at && now - g_scene_start > 60) {  // (a scene well under way)
@@ -603,6 +605,7 @@ static void boss_end_boot(void) {
 void odyssey_boot(void) {
     boss_end_boot();
     discord_start();  // (the game's own process: not the one that re-executes itself for its address layout)
+    { extern void odyssey_achievements_boot(void); odyssey_achievements_boot(); }  // (RecompLauncher's achievements)
     linread_boot();
     { extern void odyssey_pointer_boot(void); odyssey_pointer_boot(); }
     { extern void odyssey_options_boot(void); odyssey_options_boot(); }

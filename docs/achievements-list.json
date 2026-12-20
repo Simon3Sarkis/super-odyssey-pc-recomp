@@ -1,0 +1,877 @@
+{
+ "format": 1,
+ "game": "super-odyssey-pc-recomp",
+ "source": "events",
+ "console": "switch",
+ "achievements": [
+  {
+   "id": 1,
+   "title": "Missing a Cap?",
+   "description": "Complete Cap Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_cap"
+  },
+  {
+   "id": 4,
+   "title": "Careful, Dinosaurs ahead!",
+   "description": "Complete Cascade Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_cascade"
+  },
+  {
+   "id": 5,
+   "title": "Freezing Desert",
+   "description": "Complete the Day Ice variant of Sand Kingdom",
+   "points": 5,
+   "type": "progression"
+  },
+  {
+   "id": 6,
+   "title": "Who turned off the Sun?",
+   "description": "Complete the Night Ice variant of Sand Kingdom",
+   "points": 5,
+   "type": "progression"
+  },
+  {
+   "id": 7,
+   "title": "Hot Desert",
+   "description": "Complete Sand Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_sand"
+  },
+  {
+   "id": 8,
+   "title": "Freezing Lake",
+   "description": "Complete Lake Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_lake"
+  },
+  {
+   "id": 9,
+   "title": "Overgrown Infrastructure",
+   "description": "Complete Wooded Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_wooded"
+  },
+  {
+   "id": 10,
+   "title": "Cloudy with a chance of Turtles",
+   "description": "Complete Cloud Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_cloud"
+  },
+  {
+   "id": 11,
+   "title": "Are you lost?",
+   "description": "Complete Lost Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_lost"
+  },
+  {
+   "id": 12,
+   "title": "Tourist jumping by!",
+   "description": "Complete Metro Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_metro"
+  },
+  {
+   "id": 13,
+   "title": "Snowy Village",
+   "description": "Complete Snow Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_snow"
+  },
+  {
+   "id": 14,
+   "title": "Relaxing at the beach",
+   "description": "Complete Seaside Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_seaside"
+  },
+  {
+   "id": 15,
+   "title": "Want some Lunch?",
+   "description": "Complete Luncheon Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_luncheon"
+  },
+  {
+   "id": 16,
+   "title": "This place looks ruined..",
+   "description": "Complete Ruined Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_ruined"
+  },
+  {
+   "id": 17,
+   "title": "Overthrowing them all in his domain",
+   "description": "Complete Bowser's Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_bowser"
+  },
+  {
+   "id": 18,
+   "title": "Plumbing job on the Moon",
+   "description": "Complete Moon Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_moon"
+  },
+  {
+   "id": 19,
+   "title": "Home sweet home",
+   "description": "Complete Mushroom Kingdom",
+   "points": 5,
+   "type": "progression"
+  },
+  {
+   "id": 20,
+   "title": "Dark, Darker",
+   "description": "Complete Dark Side",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_dark"
+  },
+  {
+   "id": 21,
+   "title": "Dark, Darker, yet Darker",
+   "description": "Complete Darker Side",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_darker"
+  },
+  {
+   "id": 2,
+   "title": "Take that, Topper!",
+   "description": "Beat Topper at the top of the Cap Tower",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_topper_cap"
+  },
+  {
+   "id": 3,
+   "title": "Topper topped",
+   "description": "Beat Topper at the top of the Cap Tower without taking Damage once",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_topper_cap_nohit"
+  },
+  {
+   "id": 22,
+   "title": "Walk in the Park",
+   "description": "Beat Madame Broode",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_broode_cascade"
+  },
+  {
+   "id": 23,
+   "title": "Chain Chomp Unleashed",
+   "description": "Beat Madame Broode without taking Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_broode_cascade_nohit"
+  },
+  {
+   "id": 24,
+   "title": "UFO Spotted!",
+   "description": "Beat Harriet",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_harriet_sand"
+  },
+  {
+   "id": 25,
+   "title": "No thank you, Mistress!",
+   "description": "Beat Harriet without taking Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_harriet_sand_nohit"
+  },
+  {
+   "id": 26,
+   "title": "Don't bring fists to a Cap fight!",
+   "description": "Defeat Knucklotec",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_knucklotec_sand"
+  },
+  {
+   "id": 27,
+   "title": "Stop hitting yourself!",
+   "description": "Defeat Knucklotec without taking Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_knucklotec_sand_nohit"
+  },
+  {
+   "id": 28,
+   "title": "Step right up, Jump right up",
+   "description": "Defeat Rango",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_rango_lake"
+  },
+  {
+   "id": 29,
+   "title": "No hit KO",
+   "description": "Defeat Rango without taking Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_rango_lake_nohit"
+  },
+  {
+   "id": 30,
+   "title": "Jumping over Poison",
+   "description": "Defeat Spewart",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_spewart_wooded"
+  },
+  {
+   "id": 31,
+   "title": "Cleanup Crew",
+   "description": "Defeat Spewart without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_spewart_wooded_nohit"
+  },
+  {
+   "id": 32,
+   "title": "Go little root go!",
+   "description": "Defeat Torkdrift",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_torkdrift_wooded"
+  },
+  {
+   "id": 33,
+   "title": "Excuse me, this is a protected Zone!",
+   "description": "Defeat Torkdrift without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_torkdrift_wooded_nohit"
+  },
+  {
+   "id": 34,
+   "title": "Battle over the Clouds",
+   "description": "Defeat Bowser",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_bowser_cloud"
+  },
+  {
+   "id": 35,
+   "title": "Punch that turtle!",
+   "description": "Defeat Bowser without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_bowser_cloud_nohit"
+  },
+  {
+   "id": 36,
+   "title": "Mechatronic Caterpillar",
+   "description": "Defeat Mecha Wiggler",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_mecha_wiggler_metro"
+  },
+  {
+   "id": 37,
+   "title": "Go back to sleep!",
+   "description": "Defeat Mecha Wiggler without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_mecha_wiggler_metro_nohit"
+  },
+  {
+   "id": 38,
+   "title": "Back for another round",
+   "description": "Defeat Rango again in Snow Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_rango_snow"
+  },
+  {
+   "id": 39,
+   "title": "No Hit KO 2",
+   "description": "Defeat Rango again without taking any Damage in Snow Kingdom",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_rango_snow_nohit"
+  },
+  {
+   "id": 40,
+   "title": "Giant Octopus ahead",
+   "description": "Defeat Mollusque-Lanceur",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_mollusque_lanceur_seaside"
+  },
+  {
+   "id": 41,
+   "title": "Who's hungry for Calamari?",
+   "description": "Defeat Mollusque-Lanceur without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_mollusque_lanceur_seaside_nohit"
+  },
+  {
+   "id": 42,
+   "title": "Hungry Spewart",
+   "description": "Defeat Spewart again in Luncheon Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_spewart_luncheon"
+  },
+  {
+   "id": 43,
+   "title": "Don't poison the soup!",
+   "description": "Defeat Spewart again without taking any Damage in Luncheon Kingdom",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_spewart_luncheon_nohit"
+  },
+  {
+   "id": 44,
+   "title": "Chef Cookatiel in the Sky!",
+   "description": "Defeat Cookatiel",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_cookatiel_luncheon"
+  },
+  {
+   "id": 45,
+   "title": "Dinner's ready!",
+   "description": "Defeat Cookatiel without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_cookatiel_luncheon_nohit"
+  },
+  {
+   "id": 46,
+   "title": "Rise of the Dragon",
+   "description": "Defeat Lord of Lightning",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_lord_of_lightning_ruined"
+  },
+  {
+   "id": 47,
+   "title": "Fall of the Dragon",
+   "description": "Defeat Lord of Lightning without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_lord_of_lightning_ruined_nohit"
+  },
+  {
+   "id": 48,
+   "title": "Round Two VS Topper",
+   "description": "Defeat Topper again in Bowser's Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_topper_bowser"
+  },
+  {
+   "id": 49,
+   "title": "Topped again, Topper!",
+   "description": "Defeat Topper again without taking any Damage in Bowser's Kingdom",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_topper_bowser_nohit"
+  },
+  {
+   "id": 50,
+   "title": "Round two VS Harriet",
+   "description": "Defeat Harriet again in Bowser's Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_harriet_bowser"
+  },
+  {
+   "id": 51,
+   "title": "Well excuse me, Mistress",
+   "description": "Defeat Harriet again without taking any Damage in Bowser's Kingdom",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_harriet_bowser_nohit"
+  },
+  {
+   "id": 52,
+   "title": "Target Sighted",
+   "description": "Defeat the Mecha Broodal",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_mecha_broodal_bowser"
+  },
+  {
+   "id": 53,
+   "title": "One small bird, one big peck",
+   "description": "Defeat the Mecha Broodal without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_mecha_broodal_bowser_nohit"
+  },
+  {
+   "id": 54,
+   "title": "Madame Broode in the Cave!",
+   "description": "Defeat Madame Broode again in the Moon Cave",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_broode_moon"
+  },
+  {
+   "id": 55,
+   "title": "Chain Chomp Unleashed #2",
+   "description": "Defeat Madame Broode again without taking any Damage in the Moon Cave",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_broode_moon_nohit"
+  },
+  {
+   "id": 56,
+   "title": "Marriage Crash",
+   "description": "Defeat Bowser one more time",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_bowser_moon"
+  },
+  {
+   "id": 57,
+   "title": "Rescued the Bride",
+   "description": "Defeat Bowser one more time without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_bowser_moon_nohit"
+  },
+  {
+   "id": 58,
+   "title": "Final Escape",
+   "description": "Escape from the collapsing Cave",
+   "points": 10,
+   "type": "win",
+   "event": "final_escape"
+  },
+  {
+   "id": 59,
+   "title": "Jump Up, Superstar!",
+   "description": "Escape from the collapsing Cave without taking any Damage!",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "final_escape_nohit"
+  },
+  {
+   "id": 60,
+   "title": "Rematch - Dark Side Topper",
+   "description": "Defeat Topper one final time in Dark Side",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_topper_dark"
+  },
+  {
+   "id": 61,
+   "title": "Topper got Topped!",
+   "description": "Defeat Topper one final time without taking any Damage in Dark Side",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_topper_dark_nohit"
+  },
+  {
+   "id": 62,
+   "title": "Rematch - Dark Side Harriet",
+   "description": "Defeat Harriet one final time in Dark Side",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_harriet_dark"
+  },
+  {
+   "id": 63,
+   "title": "UFO Crashed!",
+   "description": "Defeat Harriet one final time without taking any Damage in Dark Side",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_harriet_dark_nohit"
+  },
+  {
+   "id": 64,
+   "title": "Rematch - Dark Side Spewart",
+   "description": "Defeat Spewart one final time in Dark Side",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_spewart_dark"
+  },
+  {
+   "id": 65,
+   "title": "Cleanup Crew on the Moon!",
+   "description": "Defeat Spewart one final time without taking any Damage in Dark Side",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_spewart_dark_nohit"
+  },
+  {
+   "id": 66,
+   "title": "Final Ring Match",
+   "description": "Defeat Rango one final time in Dark Side",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_rango_dark"
+  },
+  {
+   "id": 67,
+   "title": "Final Hit KO",
+   "description": "Defeat Rango one final time without taking any Damage in Dark Side",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_rango_dark_nohit"
+  },
+  {
+   "id": 68,
+   "title": "Rebuilt and ready for action",
+   "description": "Defeat Mecha Broodal one final time in Dark Side",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_mecha_broodal_dark"
+  },
+  {
+   "id": 69,
+   "title": "Target Terminated",
+   "description": "Defeat Mecha Broodal one final time without taking any Damage in Dark Side",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_mecha_broodal_dark_nohit"
+  },
+  {
+   "id": 70,
+   "title": "Rematch - Knucklotec",
+   "description": "Defeat Knucklotec in a Rematch",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_knucklotec_postgame"
+  },
+  {
+   "id": 71,
+   "title": "Stop Hitting Yourself! Again!",
+   "description": "Defeat Knucklotec in a Rematch without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_knucklotec_postgame_nohit"
+  },
+  {
+   "id": 72,
+   "title": "Rematch - Torkdrift",
+   "description": "Defeat Torkdrift in a Rematch",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_torkdrift_postgame"
+  },
+  {
+   "id": 73,
+   "title": "Stop stealing our Flowers!",
+   "description": "Defeat Torkdrift in a Rematch without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_torkdrift_postgame_nohit"
+  },
+  {
+   "id": 74,
+   "title": "Rematch - Mecha Wiggler",
+   "description": "Defeat Mecha Wiggler in a Rematch",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_mecha_wiggler_postgame"
+  },
+  {
+   "id": 75,
+   "title": "Shutdown!",
+   "description": "Defeat Mecha Wiggler in a Rematch without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_mecha_wiggler_postgame_nohit"
+  },
+  {
+   "id": 76,
+   "title": "Rematch - Mollusque-Lanceur",
+   "description": "Defeat Mollusque-Lanceur in a Rematch",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_mollusque_lanceur_postgame"
+  },
+  {
+   "id": 77,
+   "title": "Calamari up for grab!",
+   "description": "Defeat Mollusque-Lanceur in a Rematch without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_mollusque_lanceur_postgame_nohit"
+  },
+  {
+   "id": 78,
+   "title": "Rematch - Cookatiel",
+   "description": "Defeat Cookatiel in a Rematch",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_cookatiel_postgame"
+  },
+  {
+   "id": 79,
+   "title": "Tasty Chicken Soup",
+   "description": "Defeat Cookatiel in a Rematch without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_cookatiel_postgame_nohit"
+  },
+  {
+   "id": 80,
+   "title": "Rematch - Lord of Lightning",
+   "description": "Defeat Lord of Lightning in a Rematch",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_lord_of_lightning_postgame"
+  },
+  {
+   "id": 81,
+   "title": "Dragon Tamer",
+   "description": "Defeat Lord of Lightning in a Rematch without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_lord_of_lightning_postgame_nohit"
+  },
+  {
+   "id": 82,
+   "title": "Rematch - Bowser",
+   "description": "Defeat Bowser in a Rematch",
+   "points": 5,
+   "type": "progression",
+   "event": "boss_bowser_postgame"
+  },
+  {
+   "id": 83,
+   "title": "So long, King Bowser!",
+   "description": "Defeat Bowser in a Rematch without taking any Damage",
+   "points": 10,
+   "type": "missable",
+   "bonus": true,
+   "event": "boss_bowser_postgame_nohit"
+  },
+  {
+   "id": 84,
+   "title": "Encore - Final Escape",
+   "description": "Escape from the collapsing Cave in an Encore",
+   "points": 5,
+   "type": "progression",
+   "event": "final_escape_postgame"
+  },
+  {
+   "id": 85,
+   "title": "Saving the Bride one more time",
+   "description": "Escape from the collapsing Cave in an Encore without taking any Damage",
+   "points": 25,
+   "type": "missable",
+   "bonus": true,
+   "event": "final_escape_postgame_nohit"
+  },
+  {
+   "id": 86,
+   "title": "Moon Collector - Cap Kingdom",
+   "description": "Collect all the Moons in Cap Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_cap"
+  },
+  {
+   "id": 87,
+   "title": "Moon Collector - Cascade Kingdom",
+   "description": "Collect all the Moons in Cascade Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_cascade"
+  },
+  {
+   "id": 88,
+   "title": "Moon Collector - Sand Kingdom",
+   "description": "Collect all the Moons in Sand Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_sand"
+  },
+  {
+   "id": 89,
+   "title": "Moon Collector - Lake Kingdom",
+   "description": "Collect all the Moons in Lake Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_lake"
+  },
+  {
+   "id": 90,
+   "title": "Moon Collector - Wooded Kingdom",
+   "description": "Collect all the Moons in Wooded Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_wooded"
+  },
+  {
+   "id": 91,
+   "title": "Moon Collector - Cloud Kingdom",
+   "description": "Collect all the Moons in Cloud Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_cloud"
+  },
+  {
+   "id": 92,
+   "title": "Moon Collector - Lost Kingdom",
+   "description": "Collect all the Moons in Lost Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_lost"
+  },
+  {
+   "id": 93,
+   "title": "Moon Collector - Metro Kingdom",
+   "description": "Collect all the Moons in Metro Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_metro"
+  },
+  {
+   "id": 94,
+   "title": "Moon Collector - Snow Kingdom",
+   "description": "Collect all the Moons in Snow Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_snow"
+  },
+  {
+   "id": 95,
+   "title": "Moon Collector - Seaside Kingdom",
+   "description": "Collect all the Moons in Seaside Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_seaside"
+  },
+  {
+   "id": 96,
+   "title": "Moon Collector - Luncheon Kingdom",
+   "description": "Collect all the Moons in Luncheon Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_luncheon"
+  },
+  {
+   "id": 97,
+   "title": "Moon Collector - Ruined Kingdom",
+   "description": "Collect all the Moons in Ruined Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_ruined"
+  },
+  {
+   "id": 98,
+   "title": "Moon Collector - Bowser's Kingdom",
+   "description": "Collect all the Moons in Bowser's Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_bowser"
+  },
+  {
+   "id": 99,
+   "title": "Moon Collector - Moon Kingdom",
+   "description": "Collect all the Moons in Moon Kingdom (No, the Planet does NOT count)",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_moon"
+  },
+  {
+   "id": 100,
+   "title": "Star Collector - Mushroom Kingdom",
+   "description": "Collect all the Power Stars in Mushroom Kingdom",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_mushroom"
+  },
+  {
+   "id": 101,
+   "title": "Moon Collector - Dark Side",
+   "description": "Collect all the Moons in Dark Side",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_dark"
+  },
+  {
+   "id": 102,
+   "title": "Moon Collector - Darker Side",
+   "description": "Collect the final Moon in Darker Side",
+   "points": 10,
+   "bonus": true,
+   "event": "moons_all_darker"
+  },
+  {
+   "id": 103,
+   "title": "I'll be your 1-Up Girl!",
+   "description": "Complete the Festival in Metro Kingdom",
+   "points": 5,
+   "type": "progression",
+   "event": "kingdom_metro"
+  },
+  {
+   "id": 104,
+   "title": "Thanks, Captain Toad!",
+   "description": "Collect all 14 Moons from Captain Toad",
+   "points": 10,
+   "bonus": true
+  },
+  {
+   "id": 105,
+   "title": "999 Moons! That's a lotta Moons!",
+   "description": "Collect 999 Moons",
+   "points": 25,
+   "bonus": true,
+   "event": "moons_999"
+  }
+ ]
+}

@@ -31,6 +31,9 @@ void odyssey_stereo_camera_only(Cpu *c, uint64_t scene, uint64_t cam, uint64_t u
 void odyssey_stereo_shadow_fit(uint64_t scene, uint64_t cam, const void *view);
 // (stage_draw, after the preparation) the mirrors' cameras and lookups for the eye the scene's camera is placed for
 void odyssey_stereo_mirror(Cpu *c, uint64_t scene);
+// (a StageScene's draw, before its eye's camera) whether the scene shows a menu with a 3D Mario over a flat picture - the
+// wardrobe, the pause menu - and how far away he is: the auto convergence's distance for this draw.
+void odyssey_stereo_menu(Cpu *c, uint64_t scene);
 // (hle/odyssey_120.c proc_draw, after the frame's draw) the shadow director's stored-camera mode off again
 void odyssey_stereo_draw_end(void);
 // The convergence distance in effect (the screen plane, game units), for the overlay and the log

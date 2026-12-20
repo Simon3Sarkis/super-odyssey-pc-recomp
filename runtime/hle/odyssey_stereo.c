@@ -103,6 +103,44 @@ static bool g_from_depth;    // (the log) the convergence comes from the picture
 //     distance in the Sand Kingdom, 1.27 to 1.55 at the Lake Kingdom's arrival - so this doesn't touch it.
 // A cut (the camera's own jump) snaps, and keeps snapping for a few frames so the depth of the new shot is taken as
 // it arrives; a change of the picture's depth alone eases.
+//
+// Menus with a 3D Mario over a flat picture (StageScene::drawMain's "chromakey" drawing: the Odyssey's wardrobe, the
+// pause menu). The scene isn't drawn there, so no depth arrives, and the camera's target is the room's (or none): the
+// plane stayed where the room had it - 1134 in the cabin - with Mario drawn close to the camera, 4% of the picture's
+// width apart between the eyes. The game puts him at a fixed distance along the view (read in both builds:
+// StageSceneStateCloset::exeAppear 340, StageSceneStatePauseMenu::updatePlayerPose 500), so the plane goes there while
+// the menu is drawn, at once, and back to where it was when the scene is drawn again.
+static float g_menu_dist;  // (odyssey_stereo_menu) how far away this draw's menu has Mario; 0: the scene is drawn
+void odyssey_stereo_menu(Cpu *c, uint64_t scene) {
+    g_menu_dist = 0.0f;
+    if (!g_settings.stereo_auto_converge || scene < GUEST_LO || scene >= GUEST_HI - 0x200 || (scene & 7)) return;
+    bool v141 = loader_main_is_v141();
+    uint64_t pause = *(uint64_t *)(uintptr_t)(scene + 0x180), closet = *(uint64_t *)(uintptr_t)(scene + 0x188);
+    Cpu probe;
+    if (pause >= GUEST_LO && pause < GUEST_HI - 0x100 && !*(uint8_t *)(uintptr_t)(pause + 0x10)) {  // (+0x10: the state is dead)
+        probe = *c;
+        probe.x[0] = pause;
+        guest_call(&probe, v141 ? 0x7000495d10ull : 0x70004ea7ccull);  // StageSceneStatePauseMenu::isDrawChromakey
+        if (probe.x[0] & 1) g_menu_dist = 500.0f;
+        return;
+    }
+    if (closet < GUEST_LO || closet >= GUEST_HI - 0x200) return;
+    probe = *c;
+    probe.x[0] = scene, probe.x[1] = v141 ? 0x70012c5db8ull : 0x7001d8cb88ull;  // the StageScene's Closet nerve
+    guest_call(&probe, v141 ? 0x70006c7c40ull : 0x7000959c58ull);               // al::isNerve
+    if (!(probe.x[0] & 1)) return;
+    probe = *c;
+    probe.x[0] = closet;
+    guest_call(&probe, v141 ? 0x7000480ce0ull : 0x70004d5838ull);  // StageSceneStateCloset::isDrawViewRenderer: the room still shows
+    bool room = probe.x[0] & 1;
+    if (room) {  // (fading in over the room, Mario is there already: its Appear nerve)
+        probe = *c;
+        probe.x[0] = closet, probe.x[1] = v141 ? 0x70012c6bc8ull : 0x7001d8d280ull;
+        guest_call(&probe, v141 ? 0x70006c7c40ull : 0x7000959c58ull);
+        room = !(probe.x[0] & 1);
+    }
+    if (!room) g_menu_dist = 340.0f;
+}
 static float convergence_update(const float *pose, int eye) {
     static uint64_t last_ns;
     static float last_eye[3], last_own;
@@ -115,6 +153,14 @@ static float convergence_update(const float *pose, int eye) {
         return g_convergence;
     }
     if (eye != 0 && have) return g_convergence;  // (the pair's second draw: the same plane)
+    static float before_menu;  // (the scene's plane while a menu has its own; 0: no menu)
+    if (g_menu_dist > 0.0f) {
+        if (!(before_menu > 0.0f)) before_menu = have ? g_convergence : g_menu_dist;
+        int s = g_settings.stereo_converge_scale;
+        g_from_depth = false, g_target_dist = g_menu_dist;
+        return g_convergence = g_menu_dist * (float)(s < 50 ? 50 : s > 200 ? 200 : s) / 100.0f;
+    }
+    if (before_menu > 0.0f) g_convergence = before_menu, before_menu = 0.0f, settle = 8;
     float dx = pose[3] - pose[0], dy = pose[4] - pose[1], dz = pose[5] - pose[2];
     float dist = sqrtf(dx * dx + dy * dy + dz * dz);
     g_target_dist = dist;
@@ -429,6 +475,7 @@ void odyssey_stereo_mirror(Cpu *c, uint64_t scene) {
 // (hle/odyssey_120.c proc_draw, after the frame's draw) the scene's projection as the game made it, and the shadow
 // director's own behaviour again
 void odyssey_stereo_draw_end(void) {
+    g_menu_dist = 0.0f;
     mirror_restore();
     projection_restore();
     if (g_flag_at) { *(uint8_t *)(uintptr_t)g_flag_at = g_flag_was; g_flag_at = 0; }

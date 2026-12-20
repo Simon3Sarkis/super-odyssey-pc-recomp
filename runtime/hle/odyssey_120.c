@@ -758,6 +758,7 @@ static void stage_eye_begin(Cpu *c, uint64_t *cam_out, uint8_t was[0x54], uint8_
     float *pose = (float *)(uintptr_t)(cam + 0x38);
     if (enabled && odyssey_motion_enabled() && camera_matrix && camera_inbetween()) camera_draw_inner(c, cam, scene, cam, pose);
     memcpy(view, (const void *)(uintptr_t)(cam + 8), 0x54);  // (this picture's camera, both eyes': the shadow map's)
+    odyssey_stereo_menu(c, scene);
     odyssey_stereo_camera_only(c, scene, cam, camera_matrix_any, pose, stereo_eye);
     *cam_out = cam;
     g_pre_eye = true;

@@ -99,6 +99,17 @@ warp, loading) show flat for the moment.
   is as before. Measured in the flight to the Lake Kingdom, 640-pixel eyes: the cabin - wall +3 px, Mario 0, the rack
   in front -4 (before: everything near +10); the hull close-up -7 px settling to -1 (before -10).
 
+## Menus with Mario in them
+
+The Odyssey's wardrobe and the pause menu draw a 3D Mario over a flat picture (`StageScene::drawMain`'s chromakey
+drawing). The scene itself isn't drawn, so there is no depth to go by, and the plane stayed at the room's distance (1134
+in the cabin) with Mario at 340 (wardrobe) or 500 (pause menu): 4 % of the width apart. `odyssey_stereo_menu` asks the
+game's own state functions whether such a menu is on show; the plane is then at Mario's distance, at once, and back where
+the scene had it when the menu goes. The shops' clerks are drawn the same way, but there the camera's target is the
+clerk: nothing to do (0.2 % at most).
+
+Test: `ODYSSEY_WARP=HomeShipInsideStage@1500 ODYSSEY_TEST_PLACE=1900:357:20:-1068`, then A (wardrobe) or PLUS (pause).
+
 ## Water: the eye before the game's graphics preparation
 
 Some of what a stage draws takes its view not from the draw's camera but from what the game's graphics preparation

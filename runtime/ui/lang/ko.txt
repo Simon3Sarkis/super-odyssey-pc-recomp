@@ -785,3 +785,25 @@ Delete, or None next to the binding, leaves it without a button or key. ||| Dele
 Off (the default). On with an HD texture pack. ||| 끄기(기본값). HD 텍스처 팩을 쓸 때 켜세요.
 Buttons and keys ||| 버튼과 키
 Press it now... ||| 지금 누르세요...
+3D display ||| 3D 디스플레이
+Stereoscopic 3D: the scene drawn once for each eye, for a 3D screen, TV or projector. ||| 입체 3D: 3D 화면, TV 또는 프로젝터용으로 장면을 양쪽 눈에 한 번씩 그립니다.
+Off (the default) without a 3D display. It is about twice the work for the graphics card. ||| 3D 디스플레이가 없으면 끔(기본값). 그래픽 카드의 작업량이 약 두 배가 됩니다.
+3D depth ||| 3D 깊이
+How strong the 3D effect is. ||| 3D 효과의 세기입니다.
+1.5% (the default) on a monitor, 2-3% on a TV across the room. ||| 모니터는 1.5%(기본값), 멀리 있는 TV는 2-3%.
+Auto convergence ||| 자동 수렴
+Keeps what the camera looks at at the depth of the screen, also in cutscenes. ||| 컷신에서도 카메라가 보는 대상을 화면 깊이에 맞춥니다.
+Screen depth ||| 화면 깊이
+Moves the whole picture nearer or farther than the screen (with Auto convergence). ||| 화면 전체를 화면보다 가깝게 또는 멀게 옮깁니다(자동 수렴 사용 시).
+100% (the default): Mario at the screen. ||| 100%(기본값): 마리오가 화면 위치에 있습니다.
+Screen distance ||| 화면 거리
+How far away the depth of the screen is when Auto convergence is off. ||| 자동 수렴이 꺼져 있을 때 화면 깊이까지의 거리입니다.
+1000 (the default). ||| 1000(기본값).
+3D at the full frame rate ||| 전체 프레임 속도로 3D 표시
+A 3D picture for every frame instead of every second one. ||| 두 프레임마다가 아니라 모든 프레임에 3D 화면을 만듭니다.
+Off (the default) for a steady rate. On with a fast PC. ||| 안정적인 속도를 위해 끔(기본값). 빠른 PC에서는 켬.
+Swap eyes ||| 좌우 눈 바꾸기
+Exchanges the left and the right picture. ||| 왼쪽과 오른쪽 화면을 서로 바꿉니다.
+Off (the default). On if far things look nearer than close ones. ||| 끔(기본값). 먼 것이 가까운 것보다 앞에 보이면 켜세요.
+Side by side ||| 좌우 나란히
+Over / under ||| 위아래

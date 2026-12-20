@@ -67,14 +67,13 @@ enum { MENU_LANG_AUTO = 0, MENU_LANG_COUNT = N_LANGUAGES };
 extern const char *const g_language_codes[N_LANGUAGES];  // Persistencia; pt-BR usa en-US no jogo.
 extern const char *const g_language_names[N_LANGUAGES];  // for the menu ("Auto", "Japanese", ..., "Spanish")
 
-enum { FG_OFF, FG_FSR, FG_DLSS, FG_COUNT };
+enum { FG_OFF, FG_FSR, FG_DLSS, FG_COUNT };  // (frame_gen: AMD FSR - fsr3_sdk.c; NVIDIA DLSS - sl_glue.cpp)
 // Stereoscopic 3D (Display tab "3D display"; runtime/hle/odyssey_stereo.c draws the scene twice a frame from two cameras,
 // nvn/vulkan/exec.c puts the two pictures together, nvn/vulkan/leiasr.c weaves them for a LeiaSR display):
 // SBS = side by side (each eye squeezed into half the width: 3D TVs and projectors), OU = over / under (half the
 // height each), LEIASR = the Leia SR runtime's weaver (Acer SpatialLabs, Samsung Odyssey 3D) through Direct3D 11
 enum { STEREO_OFF = 0, STEREO_SBS = 1, STEREO_OU = 2, STEREO_LEIASR = 3, STEREO_COUNT };
 static const char *const STEREO_NAMES[STEREO_COUNT] = {"off", "sbs", "ou", "leiasr"};
-  // (frame_gen: AMD FSR - fsr3_sdk.c; NVIDIA DLSS - sl_glue.cpp)
 enum { AUDIO_OUT_AUTO, AUDIO_OUT_STEREO, AUDIO_OUT_SURROUND, AUDIO_OUT_COUNT };  // (audio_output: Auto = 5.1 when the device has 6+ channels)
 
 typedef struct {

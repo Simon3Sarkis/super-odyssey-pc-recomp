@@ -107,7 +107,7 @@ bool odyssey_stereo_pairs(void) {
 // The draw loops a second with pairs. A pair is two scene draws, and the game's draw code and the renderer's
 // translation of it are what a busy view is limited by (the Sand Kingdom's town at 4K: ~3,000 draws an eye, ~450,000 a
 // second all told), so a pair costs what two 2D frames do. At the frame rate itself in pairs - 165 pairs, 330 draws -
-// the rate held only in light views and swung between 75 and 165 while walking and turning (owner, 2026-12-19: "major
+// the rate held only in light views and swung between 75 and 165 while walking and turning (2026-12-19: "major
 // FPS drops"), where 2D held 165 throughout. So by default the eyes share the frame rate's draws: one loop a frame of
 // the chosen rate, an eye each, a pair every second one (165: 82.5 pairs a second, each shown for two refreshes) - the
 // same draws a second as 2D - and never under 120 loops (60 pairs: the game's own rate). Display > "3D at the full
@@ -735,7 +735,7 @@ static void prepare_extra_draw(Cpu *c, const char *what, bool *logged) {
 // view-projection of its own (its uniform block 13, filled by the preparation from the scene's camera), so with the
 // eye placed in StageScene::drawMain's copy alone (the hook, odyssey_camera_draw - how it was until 2026-12-19) the
 // whole surface was drawn from the one camera for both eyes: its waves stood at the same place on the screen in each,
-// at the screen's depth, in front of the lake they belong to (owner: "jarring" in the Lake Kingdom). Measured there,
+// at the screen's depth, in front of the lake they belong to ("jarring" in the Lake Kingdom). Measured there,
 // blocks of fine detail with no disparity where the picture has depth, right after the water's pass: 17-19 before, 1-3.
 // In order: the in-between camera (as the hook did it, on the same camera object), the eye, the preparation, the
 // shadow director's camera (after the preparation: its update would overwrite it), the draw - whose copy of the

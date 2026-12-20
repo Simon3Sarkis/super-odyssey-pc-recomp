@@ -42,8 +42,8 @@ static const char *settings_file(void) {
 const char *settings_current_file(void) { return settings_file(); }
 
 Settings g_settings = {
-    .window_mode = BORDERLESS,
-    .stereo_depth = 1.5f, .stereo_auto_converge = true, .stereo_converge_scale = 100, .stereo_convergence = 1000,  // (3D off: stereo_mode 0)  // (owner 2026-11-16: the first-start defaults, the same on Windows, Linux and the Steam Deck)
+    .window_mode = BORDERLESS,  // (owner 2026-11-16: the first-start defaults, the same on Windows, Linux and the Steam Deck)
+    .stereo_depth = 1.5f, .stereo_auto_converge = true, .stereo_converge_scale = 100, .stereo_convergence = 1000,  // (3D off: stereo_mode 0)
     .volume = 1.0f,
     .volume_music = 100, .volume_sfx = 100,
     .reverb = true,

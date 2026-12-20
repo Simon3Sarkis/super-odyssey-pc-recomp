@@ -192,7 +192,7 @@ bool odyssey_scene_cadence_warming(void) {
 
 // The same for stereo 3D (hle/odyssey_120.c odyssey_native_120_enabled), with a settling window of two frames instead
 // of two seconds: a new scene is flat until its second draw is allowed, and two seconds of a flat picture after every
-// door, pipe and load showed (owner, 2026-12-19). What the hold protects - 1.4.1's scene setup, which faulted in
+// door, pipe and load showed. What the hold protects - 1.4.1's scene setup, which faulted in
 // TextureDataEx::reset when an extra draw came before the scene's first tick - is over at the first control call:
 // with no window at all (ODYSSEY_STEREO_WARMUP=0), strict pairs from the frame after it passed the Sand Kingdom's
 // load, a shop, the Odyssey's cabin, and the flights to the Wooded (the fault's own case), Lake and Metro Kingdoms.

@@ -224,7 +224,7 @@ static float convergence_update(const float *pose, int eye) {
 // takes the world's up axis and the camera's height that way, and the height came out k x up.z x (the view matrix's
 // x translation) wrong - 49 units up in one eye, 49 down in the other, in the Lake Kingdom's zipper room, more the
 // further a place is from the stage's origin. At the fog's upper edge (it fades within 140 units there) one eye had the
-// fog and the other none (owner's report).
+// fog and the other none (seen in play).
 // ODYSSEY_STEREO_SHEAR=1 (tests): the shear, as before. The shear also stands in where the projection isn't the kind
 // this file knows.
 static uint64_t g_offset_at;              // the projection that holds an eye's offset now; 0: none
@@ -257,7 +257,7 @@ static void projection_restore(void) {
 // 0x7000a1e0d4, 1.4.1 0x700079e2c0),
 // so each eye had its own fit - and where a shadow texel is about as wide as the eyes are apart (Shadow distance Very
 // high in a large kingdom: 52,000 units in one map, ~25 units a texel, the eyes ~35 apart) the two maps rasterise a
-// shadow differently: present in one eye, gone in the other, changing as the camera turns (owner, 2026-12-19: the
+// shadow differently: present in one eye, gone in the other, changing as the camera turns (seen 2026-12-19: the
 // Odyssey's shadow in the Sand Kingdom). The shadow director has a camera and projection of its own (a
 // sead::LookAtCamera at +0x38, a sead::PerspectiveProjection at +0x98) that it fits the map to instead when a graphics
 // parameter of its is set (the byte at +0x6c of the parameter at +0xb8 of its parameter table, [[director + 0x20] +

@@ -180,7 +180,7 @@ shader `a115b903a03c36b9`, its block 12: the world's up axis in view space and t
 out wrong by k x (the z row's y) x (the view matrix's x translation) - up in one eye, down in the other, and more the
 further a place is from the stage's origin. Read from the draws in the Lake Kingdom's zipper room (`FastenerExStage`),
 the camera at height 3904.6: 3855.5 in the left eye, 3953.7 in the right. The fog's upper edge there is only some 140
-units deep, so at a height near it the left eye had thick fog and the right eye none (owner's report).
+units deep, so at a height near it the left eye had thick fog and the right eye none (seen on a Samsung Odyssey 3D).
 
 Now the eye's offset goes into the scene's `sead::PerspectiveProjection` (its offset, +0xb4; k x P00 / 2) for the length
 of the draw (`projection_offset`, `projection_restore`, hle/odyssey_stereo.c) and the view matrix stays a rotation and a

@@ -17,6 +17,7 @@
 // /usr/bin/tar (also bsdtar). Only a zip whose SHA-256 matches is unpacked, so no path in it is the player's.
 #include "smoo_install.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -261,6 +262,20 @@ static bool copy_zip(const char *from, const char *to) {
     return ok;
 }
 
+// The copies of earlier releases: this version of the app doesn't run them. Only once the new one is in place.
+static void remove_older(const char *base) {
+    DIR *d = opendir(base);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        char dir[1600];
+        if (strncmp(e->d_name, "SMOO-Plus", 9) || !strcmp(e->d_name, CODEMOD_SMOO_FOLDER)) continue;
+        snprintf(dir, sizeof dir, "%s/%s", base, e->d_name);
+        if (is_dir(dir)) LOG("[online] an earlier copy%s: %s\n", plat_remove_tree(dir) ? " was removed" : " couldn't be removed", dir);
+    }
+    closedir(d);
+}
+
 static void *worker(void *unused) {
     (void)unused;
     char root[1100], base[1200], stage[1400], zip[1600], unpacked[1600], final[1400], log_path[1600], why[256] = "";
@@ -316,6 +331,7 @@ static void *worker(void *unused) {
         goto done;
     }
     ok = true;
+    remove_older(base);
 done:
     if (own_stage) plat_remove_tree(stage);
     if (ok) LOG("[online] SMOO-Plus %s installed: %s (the next start builds its game code)\n", CODEMOD_SMOO_RELEASE, final);

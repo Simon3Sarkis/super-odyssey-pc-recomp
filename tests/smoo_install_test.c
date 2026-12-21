@@ -570,6 +570,12 @@ int main(void) {
     // ---- 2. the release's zip, installed from a local file: the pinned checks pass and it is published whole
     {
         SmooInstallStatus st;
+        // (an earlier release's copy, and something the app didn't put there)
+        char older[1400], other[1400];
+        snprintf(older, sizeof older, "%s/SMOO-Plus-older/exefs", online);
+        snprintf(other, sizeof other, "%s/other", online);
+        mkdir_p(older);
+        mkdir_p(other);
         check(smoo_install_local(g_root, release), "smoo_install_local: the release's zip, as a file");
         wait_install();
         smoo_install_status(&st);
@@ -583,6 +589,9 @@ int main(void) {
         check(count_entries(file, NULL) == 6, "its romfs/LayoutData is there, whole (%d .szs files)",
               count_entries(file, NULL));
         check(count_entries(online, ".smoo-install-") == 0, "no temporary folder is left next to it");
+        check(count_entries(online, "SMOO-Plus") == 1 && count_entries(online, "other") == 1,
+              "the earlier release's copy is gone, and nothing else is");
+        rmdir(other);
         char why[256];
         check(smoo_install_check_dir(dir, why, sizeof why), "smoo_install_check_dir: the published copy is the release's");
         check(smoo_install_check_zip(release, why, sizeof why), "smoo_install_check_zip: the zip's size and SHA-256 match");

@@ -546,6 +546,15 @@ static bool pcache_compatible(const void *data, size_t sz) {
            !memcmp(b + 16, g_vk.props.pipelineCacheUUID, VK_UUID_SIZE);
 }
 
+bool g_vk_ext_mem_win32;  // VK_KHR_external_memory_win32: a Direct3D 11 texture as a Vulkan image (leiasr.c)
+void *vk_window_hwnd(void) {
+#ifdef _WIN32
+    return window ? SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL) : NULL;
+#else
+    return NULL;
+#endif
+}
+void *vk_window_sdl(void) { return window; }  // (leiasr_linux.c)
 static void create_device(void) {
     uint32_t ne = 0;
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, NULL);
@@ -554,6 +563,10 @@ static void create_device(void) {
     const char *ext[40];
     uint32_t n_ext = 0;
     ext[n_ext++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+#ifdef _WIN32
+    g_vk_ext_mem_win32 = has_ext(ep, ne, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
+    if (g_vk_ext_mem_win32) ext[n_ext++] = VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME;
+#endif
     g_vk.custom_border = has_ext(ep, ne, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
     if (g_vk.custom_border) ext[n_ext++] = VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME;
     g_vk.divisor = has_ext(ep, ne, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME);
@@ -1838,6 +1851,7 @@ void vk_save_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) 
 // ================================================================== game presentation (metal.m backend_present)
 // Draws the game's image into the window with the widescreen crop, then the overlay menu.
 extern void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, float vw, float vh, const float pv[8]);
+extern void vk_present_draw_eyes(VkCommandBuffer cb, TexBackend *b, float vx, float vy, float vw, float vh, const float pv[8]);
 void renderer_submit(void);
 void renderer_set_scale(float sx, float sy);
 uint64_t renderer_present_count(void);
@@ -1950,7 +1964,7 @@ static bool compose(TexBackend *w, TexBackend *src, const float v[4], const floa
     vkCmdSetScissor(cb, 0, 1, &sc);
     comp.on = true, comp.view = view, comp.ext = ext;
     g_present_out = g_vk.sc_hdr ? 1 : 0;
-    vk_present_draw(cb, src, v[0], v[1], v[2], v[3], pv);
+    vk_present_draw_eyes(cb, src, v[0], v[1], v[2], v[3], pv);  // (stereo 3D: both eyes; else the picture)
     comp.on = false;
     cb = vk_cmd();
     vk_end_color_pass(cb);
@@ -1966,7 +1980,10 @@ extern void vk_ui_hdr_prepare(void);
 extern void vk_ui_hdr_draw(VkCommandBuffer cb, VkImageView ui, uint32_t w, uint32_t h);
 static void overlay_draw(VkCommandBuffer cb) {
     VkExtent2D e = g_vk.sc_extent;
-    if (!g_vk.sc_hdr) { menu_render((void *)cb, e.width, e.height); return; }
+    extern bool vk_stereo_window_split(void);
+    extern void vk_ui_stereo_draw(VkCommandBuffer cb, VkImageView ui, uint32_t w, uint32_t h);
+    bool split = vk_stereo_window_split() && !g_vk.sc_hdr;  // (stereo 3D, SDR: the menu into both halves - exec.c)
+    if (!g_vk.sc_hdr && !split) { menu_render((void *)cb, e.width, e.height); return; }
     static TexBackend ui;
     vk_end_color_pass(cb);
     if (!ui.image || ui.width != e.width || ui.height != e.height || ui.format != g_vk.ui_format) {
@@ -1981,7 +1998,7 @@ static void overlay_draw(VkCommandBuffer cb) {
         VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &ui.image, &ui.mem, NULL));
         vk_image_init_layout(cb, ui.image, VK_IMAGE_ASPECT_COLOR_BIT);
     }
-    vk_ui_hdr_prepare();
+    if (!split) vk_ui_hdr_prepare();
     vk_full_barrier(cb);
     VkImageView view = vk_image_view(&ui, VK_IMAGE_VIEW_TYPE_2D, ui.format, 0, 1, 0, 1, (VkComponentMapping){0}, VK_IMAGE_ASPECT_COLOR_BIT);
     static const float clear0[4] = {0, 0, 0, 0};
@@ -1994,7 +2011,8 @@ static void overlay_draw(VkCommandBuffer cb) {
     vk_end_color_pass(cb);
     vk_full_barrier(cb);
     vk_frame_resume();
-    vk_ui_hdr_draw(cb, view, e.width, e.height);
+    if (split) vk_ui_stereo_draw(cb, view, e.width, e.height);
+    else vk_ui_hdr_draw(cb, view, e.width, e.height);
 }
 
 // Entry point for Setup, Start Screen, and --configure (runtime/ui/setup.mm): ensures ImGui is routed through
@@ -2031,7 +2049,9 @@ static VkSemaphore fast_acq[FAST_N];
 static int fast_i;
 static bool present_fast(TexBackend *w) {
     if (!menu_overlay_lockfree() || g_need_recreate || !g_vk.swapchain) return false;
-    if (g_vk.sc_hdr && menu_stats_visible()) return false;  // (HDR: the overlay needs its own pass - the usual way)
+    extern bool vk_stereo_window_split(void);
+    // (HDR, and stereo 3D's split window, whose halves each take the overlay: it needs its own pass - the usual way)
+    if ((g_vk.sc_hdr || vk_stereo_window_split()) && menu_stats_visible()) return false;
     int ww, wh;
     SDL_GetWindowSizeInPixels(window, &ww, &wh);
     VkExtent2D e = g_vk.sc_extent;
@@ -2573,12 +2593,13 @@ static void native_brake(uint64_t now) {
     static uint8_t slow[120];
     static int n, nslow;
     static uint64_t backoff_ns = 2000000000ull;
-    extern int odyssey_native_hz(void);
-    int hz = odyssey_native_hz();
+    extern int odyssey_present_hz(void);  // (stereo 3D: the window is shown once per pair of draws - the visual rate)
+    int hz = odyssey_present_hz();
     uint64_t prev = last;
     last = now;
     if (!on || !prev || now <= prev || hz <= 60 || vk_native_brake()) return;
-    double d = (double)(now - prev), period = 1e9 / hz;
+    extern double odyssey_present_periods(void);  // (stereo 3D sharing the rate: a window frame every second period)
+    double d = (double)(now - prev), period = 1e9 / hz * odyssey_present_periods();
     int k = n++ % 120;
     bool late = d > period * 1.5;
     nslow += late - slow[k];
@@ -2637,16 +2658,17 @@ static void rate_control(uint64_t now) {
         return;
     }
     if (set != set_seen) tier = set_seen = set, avg_ms = 0, dwell_until = now + 2000000000ull, atomic_store(&rate_limit_hz, 0);
-    extern int odyssey_native_hz(void);
+    extern int odyssey_present_hz(void);
     if (!prev || now <= prev || now - prev > 100000000ull) return;
-    if (odyssey_native_hz() != tier) {  // (the game at its own 60 meanwhile: the average starts again after it)
+    if (odyssey_present_hz() != tier) {  // (the game at its own 60 meanwhile: the average starts again after it)
         avg_ms = 0;
         if (dwell_until < now + 1000000000ull) dwell_until = now + 1000000000ull;
         return;
     }
     // (a step above the display's refresh can't be shown faster than the display: judged by the display's period)
     int disp = g_display_hz, shown = disp > 0 && tier > disp ? disp : tier;
-    double d = (double)(now - prev) / 1e6, period = 1000.0 / shown;
+    extern double odyssey_present_periods(void);  // (stereo 3D sharing the rate: a window frame every second period)
+    double d = (double)(now - prev) / 1e6, period = 1000.0 / shown * odyssey_present_periods();
     if (d > period * 3) d = period * 3;  // (one long frame - a hitch - isn't a rate the game can't hold)
     avg_ms = avg_ms > 0 ? avg_ms + (d - avg_ms) * 0.02 : d;
     if (now < dwell_until) return;
@@ -2700,6 +2722,17 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
     fd.done = false;
     TexBackend *b = fd.b, *game_img = fd.game_img;
     b->presented = true;
+    {   // Stereo 3D (exec.c): the left eye's picture is kept for the pair's present; the window shows the pair with the
+        // right eye's. The frame count, pacing and brakes go by window frames.
+        extern int vk_stereo_mode(void), vk_stereo_eye(void);
+        extern void vk_stereo_keep_left(TexBackend *b, const float v[4], const float pv[8]);
+        if (vk_stereo_mode() && vk_stereo_eye() == 0) {
+            if (!handed && !fd.skip && fd.placed) vk_stereo_keep_left(b, fd.v, fd.pv);
+            renderer_submit();
+            odyssey_pose_render_frame(NULL);
+            return;
+        }
+    }
     present_brake(present_ns, fd.game_w != NULL);
     native_brake(present_ns);
     { extern void vk_stall_watch_start(void); vk_stall_watch_start(); }
@@ -2773,9 +2806,12 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
             // post-processing still made for the live picture. owner 2026-11-23)
             extern bool menu_live_picture_px(float r[4]);
             extern bool g_present_hidden;
+            extern bool vk_stereo_window_split(void);
+            extern void vk_present_draw_eyes(VkCommandBuffer cb, TexBackend *b, float vx, float vy, float vw, float vh, const float pv[8]);
             float lp[4];
-            g_present_hidden = menu_live_picture_px(lp) && lp[2] > lp[0] + 4 && lp[3] > lp[1] + 4;
-            vk_present_draw(cb, b, v[0], v[1], v[2], v[3], pv);
+            // (a split window: the picture stays under the menu - what shows through its hole is each half's own)
+            g_present_hidden = !vk_stereo_window_split() && menu_live_picture_px(lp) && lp[2] > lp[0] + 4 && lp[3] > lp[1] + 4;
+            vk_present_draw_eyes(cb, b, v[0], v[1], v[2], v[3], pv);
             g_present_hidden = false;
         }
         g_picture_aspect = v[3] > 0 ? v[2] / v[3] : 0;
@@ -2785,7 +2821,8 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
             extern bool menu_live_picture_px(float r[4]);
             extern void vk_present_draw_again(VkCommandBuffer cb, float vx, float vy, float vw, float vh);
             float h[4];
-            if (menu_live_picture_px(h) && h[2] > h[0] + 4 && h[3] > h[1] + 4 && g_vk.sc_extent.width && g_vk.sc_extent.height) {
+            extern bool vk_stereo_window_split(void);
+            if (!vk_stereo_window_split() && menu_live_picture_px(h) && h[2] > h[0] + 4 && h[3] > h[1] + 4 && g_vk.sc_extent.width && g_vk.sc_extent.height) {
                 VkClearAttachment ca = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = 0,
                                         .clearValue.color.float32 = {0, 0, 0, 1}};
                 int32_t x0 = (int32_t)fmaxf(0, h[0]), y0 = (int32_t)fmaxf(0, h[1]);
@@ -2830,10 +2867,17 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         }
         g_present_order = 2 * (total_frames + 1);  // (the present lock: vk_frame_begin's, until vk_frame_end)
         vk_frame_end(shot ? shot_path : NULL);
+        {   // LeiaSR: the 3D display's lens; Windows (leiasr.c): the pair composed above woven and shown over the window
+            extern void vk_leiasr_after_present(void);
+            vk_leiasr_after_present();  // (Windows: hides its window when the mode is off)
+        }
         if (getenv("ODYSSEY_LOG_PRESENTS")) LOG("[present] %.3f game image (direct)\n", plat_now_ns() / 1e6);
         if (shot && shot_index == shot_count && getenv("ODYSSEY_EXIT_AFTER_SHOT")) { extern void sampler_flush(void); sampler_flush(); SL_TEST_EXIT(); fflush(stderr); _exit(0); }
     } else if (!handed && !async_done) {  // (an async present submitted already)
         renderer_submit();
+    } else if (async_done) {
+        extern void vk_leiasr_after_present(void);
+        vk_leiasr_after_present();
     }
     odyssey_pose_render_frame(NULL);
     extern void vk_prof_frame(uint64_t frame, uint64_t present_ns);

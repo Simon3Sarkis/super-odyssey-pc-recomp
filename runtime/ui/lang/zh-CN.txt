@@ -614,3 +614,25 @@ Delete, or None next to the binding, leaves it without a button or key. ||| 按 
 Off (the default). On with an HD texture pack. ||| 关（默认）。使用高清材质包时打开。
 Buttons and keys ||| 按键与键位
 Press it now... ||| 请按下……
+3D display ||| 3D 显示
+Stereoscopic 3D: the scene drawn once for each eye, for a 3D screen, TV or projector. ||| 立体 3D：为每只眼睛各绘制一次场景，适用于 3D 屏幕、电视或投影仪。
+Off (the default) without a 3D display. It is about twice the work for the graphics card. ||| 没有 3D 显示设备时关闭（默认）。显卡的工作量约为两倍。
+3D depth ||| 3D 深度
+How strong the 3D effect is. ||| 3D 效果的强度。
+1.5% (the default) on a monitor, 2-3% on a TV across the room. ||| 显示器用 1.5%（默认），隔着房间看电视用 2-3%。
+Auto convergence ||| 自动会聚
+Keeps what the camera looks at at the depth of the screen, also in cutscenes. ||| 让镜头注视的对象保持在屏幕深度，过场动画中也是如此。
+Screen depth ||| 屏幕深度
+Moves the whole picture nearer or farther than the screen (with Auto convergence). ||| 将整个画面移到屏幕前方或后方（使用自动会聚时）。
+100% (the default): Mario at the screen. ||| 100%（默认）：马力欧位于屏幕处。
+Screen distance ||| 屏幕距离
+How far away the depth of the screen is when Auto convergence is off. ||| 关闭自动会聚时，屏幕深度所在的距离。
+1000 (the default). ||| 1000（默认）。
+3D at the full frame rate ||| 全帧率 3D
+A 3D picture for every frame instead of every second one. ||| 每一帧都生成 3D 画面，而不是每两帧一次。
+Off (the default) for a steady rate. On with a fast PC. ||| 关闭（默认）以保持帧率稳定。电脑性能强时可开启。
+Swap eyes ||| 交换左右眼
+Exchanges the left and the right picture. ||| 交换左右画面。
+Off (the default). On if far things look nearer than close ones. ||| 关闭（默认）。如果远处的东西看起来比近处更近，请开启。
+Side by side ||| 左右并排
+Over / under ||| 上下排列

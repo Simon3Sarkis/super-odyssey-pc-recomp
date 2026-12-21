@@ -539,3 +539,26 @@ Delete, or None next to the binding, leaves it without a button or key. ||| Supr
 Off (the default). On with an HD texture pack. ||| Desactivado (predeterminado). Actívalo con un paquete de texturas HD.
 Buttons and keys ||| Botones y teclas
 Press it now... ||| Presiona ahora...
+3D display ||| Pantalla 3D
+Stereoscopic 3D: the scene drawn once for each eye, for a 3D screen, TV or projector. ||| 3D estereoscópico: la escena dibujada una vez para cada ojo, para una pantalla, TV o proyector 3D.
+Off (the default) without a 3D display. It is about twice the work for the graphics card. ||| Desactivado (predeterminado) sin una pantalla 3D. Es cerca del doble de trabajo para la tarjeta gráfica.
+3D depth ||| Profundidad 3D
+How strong the 3D effect is. ||| La intensidad del efecto 3D.
+1.5% (the default) on a monitor, 2-3% on a TV across the room. ||| 1.5% (predeterminado) en un monitor, 2-3% en un TV al otro lado de la sala.
+Auto convergence ||| Convergencia automática
+Keeps what the camera looks at at the depth of the screen, also in cutscenes. ||| Mantiene lo que mira la cámara a la profundidad de la pantalla, también en las escenas.
+On (the default). ||| Activado (predeterminado).
+Screen depth ||| Profundidad de la pantalla
+Moves the whole picture nearer or farther than the screen (with Auto convergence). ||| Acerca o aleja toda la imagen respecto a la pantalla (con Convergencia automática).
+100% (the default): Mario at the screen. ||| 100% (predeterminado): Mario en la pantalla.
+Screen distance ||| Distancia de la pantalla
+How far away the depth of the screen is when Auto convergence is off. ||| A qué distancia queda la profundidad de la pantalla cuando la Convergencia automática está desactivada.
+1000 (the default). ||| 1000 (predeterminado).
+3D at the full frame rate ||| 3D a la velocidad de cuadros completa
+A 3D picture for every frame instead of every second one. ||| Una imagen 3D en cada cuadro en lugar de cada dos.
+Off (the default) for a steady rate. On with a fast PC. ||| Desactivado (predeterminado) para una velocidad estable. Activado en una PC rápida.
+Swap eyes ||| Intercambiar ojos
+Exchanges the left and the right picture. ||| Intercambia la imagen izquierda y la derecha.
+Off (the default). On if far things look nearer than close ones. ||| Desactivado (predeterminado). Activado si lo lejano parece más cerca que lo cercano.
+Side by side ||| Lado a lado
+Over / under ||| Arriba / abajo

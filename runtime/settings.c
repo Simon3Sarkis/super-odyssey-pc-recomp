@@ -43,6 +43,7 @@ const char *settings_current_file(void) { return settings_file(); }
 
 Settings g_settings = {
     .window_mode = BORDERLESS,  // (owner 2026-11-16: the first-start defaults, the same on Windows, Linux and the Steam Deck)
+    .stereo_depth = 1.5f, .stereo_auto_converge = true, .stereo_converge_scale = 100, .stereo_convergence = 1000,  // (3D off: stereo_mode 0)
     .volume = 1.0f,
     .volume_music = 100, .volume_sfx = 100,
     .reverb = true,
@@ -667,6 +668,16 @@ void settings_load(void) {
             g_settings.aspect = ASPECT_16_9;
             for (int i = 0; i < ASPECT_COUNT; i++) if (!strcmp(val, ASPECT_NAMES[i])) g_settings.aspect = i;
         }
+        else if (!strcmp(key, "stereo_mode")) {
+            g_settings.stereo_mode = STEREO_OFF;
+            for (int i = 0; i < STEREO_COUNT; i++) if (!strcmp(val, STEREO_NAMES[i])) g_settings.stereo_mode = i;
+        }
+        else if (!strcmp(key, "stereo_depth")) { float v = (float)atof(val); g_settings.stereo_depth = v >= 0.1f && v <= 6.0f ? v : 1.5f; }
+        else if (!strcmp(key, "stereo_auto_convergence")) g_settings.stereo_auto_converge = atoi(val) != 0;
+        else if (!strcmp(key, "stereo_converge_scale")) g_settings.stereo_converge_scale = clampi(atoi(val), 50, 200);
+        else if (!strcmp(key, "stereo_convergence")) g_settings.stereo_convergence = clampi(atoi(val), 100, 20000);
+        else if (!strcmp(key, "stereo_swap_eyes")) g_settings.stereo_swap_eyes = atoi(val) != 0;
+        else if (!strcmp(key, "stereo_full_rate")) g_settings.stereo_full_rate = atoi(val) != 0;
         else if (!strcmp(key, "console_mode")) g_settings.console_mode = !strcmp(val, "handheld") ? CONSOLE_HANDHELD : CONSOLE_DOCKED;
         else if (!strcmp(key, "game_dynres")) g_settings.game_dynres = atoi(val) != 0;
         else if (!strcmp(key, "frame_interp")) {}  // (120 FPS interpolation: removed 2026-11-16 - it crashed; an old "1" is ignored)
@@ -885,6 +896,13 @@ void settings_save(void) {
     fprintf(f, "hud_quality = %s\n", g_settings.hud_quality ? "high" : "switch");
     fprintf(f, "aspect = %s\n", ASPECT_NAMES[g_settings.aspect >= 0 && g_settings.aspect < ASPECT_COUNT ? g_settings.aspect : 0]);
     fprintf(f, "console_mode = %s\n", g_settings.console_mode == CONSOLE_HANDHELD ? "handheld" : "docked");
+    fprintf(f, "stereo_mode = %s\n", STEREO_NAMES[g_settings.stereo_mode >= 0 && g_settings.stereo_mode < STEREO_COUNT ? g_settings.stereo_mode : 0]);
+    fprintf(f, "stereo_depth = %.2f\n", g_settings.stereo_depth);
+    fprintf(f, "stereo_auto_convergence = %d\n", g_settings.stereo_auto_converge);
+    fprintf(f, "stereo_converge_scale = %d\n", g_settings.stereo_converge_scale);
+    fprintf(f, "stereo_convergence = %d\n", g_settings.stereo_convergence);
+    fprintf(f, "stereo_swap_eyes = %d\n", g_settings.stereo_swap_eyes);
+    fprintf(f, "stereo_full_rate = %d\n", g_settings.stereo_full_rate);
     fprintf(f, "game_dynres = %d\n", g_settings.game_dynres);
     if (g_settings.aniso) fprintf(f, "aniso = %d\n", g_settings.aniso);
     else fprintf(f, "aniso = game\n");

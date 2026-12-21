@@ -8568,6 +8568,90 @@ static inline void scene_depth_note(void) {
     scene_depth_color = c, scene_depth_tex = d, scene_depth_frame = renderer_present_count();
 }
 
+// Stereo 3D, auto convergence for a camera without a target (hle/odyssey_stereo.c): how far away the picture's subject
+// is, from the scene's own depth. A cutscene camera often looks at a point a unit ahead of itself (the Odyssey's cabin
+// in the flight between kingdoms): no distance to converge on. Once a window frame, 96 depth texels of the finished
+// scene - a 12 x 8 grid over the middle of the picture, lower than centred: subjects stand on something - are copied
+// to a small buffer (no wait: the copy is read when its submission is done, a frame or two later) and turned into
+// distances with the projection's z terms the game thread hands over (renderer_stereo_projection: P[10], P[11] of the
+// device matrix, as gtao.c's dist()). The nearer quartile of what isn't sky is the answer: most of the picture behind
+// the screen, the nearest things a little in front. renderer_stereo_scene_depth: it and the window frame it is from.
+#define SD_NX 12
+#define SD_NY 8
+static _Atomic uint32_t g_sd_p10, g_sd_p11, g_sd_result;
+static _Atomic uint64_t g_sd_result_frame;
+void renderer_stereo_projection(float p10, float p11) {
+    uint32_t a, b;
+    memcpy(&a, &p10, 4), memcpy(&b, &p11, 4);
+    atomic_store(&g_sd_p10, a), atomic_store(&g_sd_p11, b);
+}
+float renderer_stereo_scene_depth(uint64_t *frame) {
+    uint32_t r = atomic_load(&g_sd_result);
+    float f;
+    memcpy(&f, &r, 4);
+    if (frame) *frame = atomic_load(&g_sd_result_frame);
+    return f;
+}
+static int sd_cmp(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
+static void stereo_depth_sample(const TexBackend *depth, uint64_t frame) {
+    static struct { VkBuffer buf; VmaAllocation mem; const float *ptr; uint64_t seq, frame; bool pending; float p10, p11; } slot[3];
+    static uint64_t last_frame = ~0ull;
+    static bool failed;
+    if (failed || frame == last_frame || depth->width < 64 || depth->height < 64) return;
+    last_frame = frame;
+    uint64_t done = vk_completed_seq();
+    int free_i = -1;
+    for (int i = 0; i < 3; i++) {
+        if (slot[i].pending && slot[i].seq <= done) {  // (a finished copy: the distances)
+            float d[SD_NX * SD_NY];
+            int n = 0;
+            for (int k = 0; k < SD_NX * SD_NY; k++) {
+                float z = slot[i].ptr[k];
+                if (!(z > 0.0f && z < 0.99999f)) continue;  // (the sky, nothing drawn)
+                float v = fabsf(slot[i].p11 / (z * 2.0f - 1.0f + slot[i].p10));
+                if (isfinite(v) && v > 1.0f) d[n++] = v;
+            }
+            slot[i].pending = false;
+            if (n >= 8 && slot[i].frame >= atomic_load(&g_sd_result_frame)) {
+                qsort(d, (size_t)n, sizeof d[0], sd_cmp);
+                float q = d[n / 4];
+                uint32_t bits;
+                memcpy(&bits, &q, 4);
+                atomic_store(&g_sd_result, bits);
+                atomic_store(&g_sd_result_frame, slot[i].frame);
+            }
+        }
+        if (!slot[i].pending && free_i < 0) free_i = i;
+    }
+    if (free_i < 0) return;
+    uint32_t a = atomic_load(&g_sd_p10), b = atomic_load(&g_sd_p11);
+    float p10, p11;
+    memcpy(&p10, &a, 4), memcpy(&p11, &b, 4);
+    if (!(fabsf(p11) > 1e-6f)) return;  // (no projection yet)
+    if (!slot[free_i].buf) {
+        VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = SD_NX * SD_NY * 4, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+                                      .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
+        VmaAllocationInfo info;
+        if (vmaCreateBuffer(g_vk.vma, &bi, &ai, &slot[free_i].buf, &slot[free_i].mem, &info) != VK_SUCCESS) { failed = true; return; }
+        slot[free_i].ptr = info.pMappedData;
+    }
+    VkBufferImageCopy cp[SD_NX * SD_NY];
+    for (int y = 0; y < SD_NY; y++)
+        for (int x = 0; x < SD_NX; x++) {
+            int k = y * SD_NX + x;
+            float fx = 0.2f + 0.6f * ((float)x + 0.5f) / SD_NX, fy = 0.3f + 0.55f * ((float)y + 0.5f) / SD_NY;
+            cp[k] = (VkBufferImageCopy){.bufferOffset = (VkDeviceSize)k * 4, .imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1},
+                                        .imageOffset = {(int32_t)(fx * depth->width), (int32_t)(fy * depth->height), 0}, .imageExtent = {1, 1, 1}};
+        }
+    vk_end_pass();
+    VkCommandBuffer cb = vk_cmd();
+    vk_full_barrier(cb);
+    vkCmdCopyImageToBuffer(cb, depth->image, VK_IMAGE_LAYOUT_GENERAL, slot[free_i].buf, SD_NX * SD_NY, cp);
+    slot[free_i].seq = vk_pending_seq(), slot[free_i].frame = frame, slot[free_i].pending = true;
+    slot[free_i].p10 = p10, slot[free_i].p11 = p11;
+}
+
 // Survey the pre-HUD scene inputs without readback, jitter, or altering the frame.
 // final: a full-screen draw into an ordinary (not HDR) target - the game's last composite, which reads the scene at its
 // own size. Most places shrink the scene for the glow first (a draw into a quarter- or eighth-size HDR target: the hook
@@ -8587,9 +8671,11 @@ static void dlss_probe_scene(ShaderInfo *fs, bool final) {
     upscale = vk_temporal_enabled();
     occlusion = vk_gtao_enabled();
 #endif
-    if (!enabled && !upscale && !occlusion) return;
+    extern int vk_stereo_mode(void), vk_stereo_eye(void);
+    bool stereo = vk_stereo_mode() && vk_stereo_eye() != 1;  // (the scene's depth, for the convergence: once a pair)
+    if (!enabled && !upscale && !occlusion && !stereo) return;
     uint64_t frame = renderer_present_count();
-    if (!upscale && !occlusion && frame < next_frame) return;
+    if (!upscale && !occlusion && !stereo && frame < next_frame) return;
     NvnTexture *target = st.rt.color[0];
     if (final && (target->width < 640 || target->height < 360)) return;
     unsigned k = final ? 1 : 3;  // (the scene: 3x the glow target's size, or the composite's own)
@@ -8612,7 +8698,9 @@ static void dlss_probe_scene(ShaderInfo *fs, bool final) {
     if (!color || !depth || color->width != depth->width || color->height != depth->height) return;
 #ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
     // (ambient occlusion first: the upscalers' depth copy below is unaffected, their colour input comes later)
-    if (occlusion) vk_gtao_apply(color_t, depth_t, frame * 2 + g_interp_replaying);  // (an in-between frame too)
+    if (stereo) stereo_depth_sample(depth, frame);
+    // (an in-between frame too; and both eyes of a stereo 3D frame: two scenes within one window frame)
+    if (occlusion) vk_gtao_apply(color_t, depth_t, (frame * 2 + g_interp_replaying) * 2 + (vk_stereo_eye() == 1));
     if (upscale) vk_dlss_capture_depth(depth, frame);
 #endif
     if (!enabled || frame < next_frame) return;
@@ -13657,11 +13745,12 @@ static VkPipeline post_pipeline_fmt(const char *fs, VkFormat fmt, bool flush) {
                                          .pSetLayouts = &post_set_layout, .pushConstantRangeCount = 1, .pPushConstantRanges = &r};
         VK_CHECK(vkCreatePipelineLayout(g_vk.dev, &ci, NULL, &post_layout));
     }
+    extern VkShaderModule vk_stereo_ui_shader(void);
     VkPipelineShaderStageCreateInfo stages[2] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
          .module = vk_builtin_shader("post.vert"), .pName = "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-         .module = vk_builtin_shader(fs), .pName = "main"}};
+         .module = !strcmp(fs, "ui_copy.frag") ? vk_stereo_ui_shader() : vk_builtin_shader(fs), .pName = "main"}};
     VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
                                                  .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
@@ -14046,8 +14135,8 @@ static void present_colour(float out[16]) {
     memcpy(out, k, sizeof k);
 }
 
-static void present_view(VkCommandBuffer cb, VkImageView src, float vx, float vy, float vw, float vh, const float pv[8]) {
-    VkPipeline p = present_pipeline(g_vk.sc_format);
+static void present_view_fmt(VkCommandBuffer cb, VkFormat fmt, VkImageView src, float vx, float vy, float vw, float vh, const float pv[8]) {
+    VkPipeline p = present_pipeline(fmt);
     VkDescriptorSet ds = vk_alloc_set(present_set_layout);
     VkDescriptorImageInfo ii = {vk_default_sampler(true), src, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet w = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = ds, .dstBinding = 0, .descriptorCount = 1,
@@ -14063,6 +14152,194 @@ static void present_view(VkCommandBuffer cb, VkImageView src, float vx, float vy
     vkCmdPushConstants(cb, present_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 32, 64, colour);
     vkCmdDraw(cb, 3, 1, 0, 0);
     VkViewport full = {0, 0, (float)g_vk.sc_extent.width, (float)g_vk.sc_extent.height, 0, 1};
+    vkCmdSetViewport(cb, 0, 1, &full);
+}
+static void present_view(VkCommandBuffer cb, VkImageView src, float vx, float vy, float vw, float vh, const float pv[8]) {
+    present_view_fmt(cb, g_vk.sc_format, src, vx, vy, vw, vh, pv);
+}
+// (leiasr.c: the two eyes into the weaver's shared texture, inside a colour pass on it)
+void vk_present_view_fmt(VkCommandBuffer cb, VkFormat fmt, VkImageView src, float vx, float vy, float vw, float vh, const float pv[8]) {
+    present_view_fmt(cb, fmt, src, vx, vy, vw, vh, pv);
+}
+
+// ================================================================== stereoscopic 3D (Display > 3D display)
+// The game draws each frame twice, the left eye then the right (hle/odyssey_120.c's stereo pairs, hle/odyssey_stereo.c
+// the cameras; the eye reaches the render thread ahead of the draw's lists: renderer_stereo_eye). The left eye's present
+// keeps its finished picture - post-processed, the HUD layer over it, cropped and flipped as the window would show it
+// (vk_stereo_keep_left; no window present for it) - and the right eye's draws both into the window
+// (vk_present_draw_eyes): side by side (each squeezed into half the width: 3D TVs, projectors, VR viewers), over / under
+// (half the height each), or for a LeiaSR display both, at full size, into the weaver's picture (leiasr.c:
+// Windows, the window keeps the flat picture under the weaver's; leiasr_linux.c: woven into the window).
+// A flat draw (eye 2: a scene without extra draws, a load) goes to both halves.
+// ODYSSEY_LOG_STEREO=1: every 600 window frames, how many were pairs.
+static int g_stereo_eye = 2;
+// (the render thread, at the head of each draw's lists; the copies of guest memory that draws of one submission share
+// are dropped with it - guest_copy: "within a command list nothing writes guest memory", and between the two eyes'
+// lists the game has rewritten what depends on the eye)
+void renderer_stereo_eye(int eye) {
+    g_stereo_eye = eye;
+    guest_copy_flush();
+}
+void renderer_guest_copies_drop(void) { guest_copy_flush(); }  // (rqueue.c: guest memory was written between two lists)
+int vk_stereo_eye(void) { return g_stereo_eye; }
+// The 3D mode in effect for the window (STEREO_*, 0: off)
+int vk_stereo_mode(void) {
+    int m = g_settings.stereo_mode;
+    return m > STEREO_OFF && m < STEREO_COUNT ? m : STEREO_OFF;
+}
+// The window itself shows two pictures (the menu and overlays go into both halves: device.c overlay_draw)
+bool vk_stereo_window_split(void) { int m = vk_stereo_mode(); return m == STEREO_SBS || m == STEREO_OU; }
+static TexBackend g_stereo_left;
+static bool g_stereo_left_valid;
+static const float g_flat_pv[8] = {0, 0, 0, 0, 0, 0, 1, 1};  // (a kept picture: no flip, no crop)
+static uint64_t g_stereo_pairs, g_stereo_flat;
+
+// (device.c, the left eye's present) the eye's picture as the window would show it, kept for the pair's present
+void vk_stereo_keep_left(TexBackend *b, const float v[4], const float pv[8]) {
+    g_stereo_left_valid = false;
+    if (!b || !b->image || (b->aspect & ~VK_IMAGE_ASPECT_COLOR_BIT)) return;
+    VkCommandBuffer cb = vk_cmd();
+    float vw = v[2], vh = v[3];
+    VkImageView src = post_process(cb, b, pv[6] > 0 ? vw / pv[6] : vw, pv[7] > 0 ? vh / pv[7] : vh);
+    src = hud_composite(cb, b, src, pv[6] > 0 ? vw / pv[6] : vw, pv[7] > 0 ? vh / pv[7] : vh, pv[6] > 0 ? pv[6] : 1,
+                        pv[7] > 0 ? pv[7] : 1);
+    uint32_t w = (uint32_t)lroundf(vw), h = (uint32_t)lroundf(vh);
+    if (w < 8 || h < 8) return;
+    if (w > 16384) w = 16384;
+    if (h > 16384) h = 16384;
+    VkFormat fmt = vk_hdr_picture() ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+    TexBackend *d = &g_stereo_left;
+    if (d->image && (d->width != w || d->height != h || d->format != fmt)) {
+        vk_views_forget(d);
+        vk_defer_image(d->image, d->mem);
+        d->image = VK_NULL_HANDLE;
+        d->mem = VK_NULL_HANDLE;
+    }
+    if (!d->image) {
+        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = fmt,
+                                .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                                .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &d->image, &d->mem, NULL));
+        d->format = fmt; d->width = w; d->height = h; d->depth = 1; d->layers = 1; d->levels = 1;
+        d->samples = 1; d->aspect = VK_IMAGE_ASPECT_COLOR_BIT; d->base_type = VK_IMAGE_VIEW_TYPE_2D;
+        vk_image_init_layout(vk_cmd(), d->image, d->aspect);
+        LOG("[stereo] left eye picture %ux%u%s\n", w, h, fmt == VK_FORMAT_R8G8B8A8_UNORM ? "" : " (half floats)");
+    }
+    cb = vk_cmd();
+    vk_full_barrier(cb);
+    static const float black4[4] = {0, 0, 0, 1};
+    dq_sync();
+    vk_begin_color_pass(cb, fmt, post_view(d), VK_IMAGE_LAYOUT_GENERAL, (VkExtent2D){w, h}, VK_ATTACHMENT_LOAD_OP_CLEAR, black4);
+    vkCmdSetScissor(cb, 0, 1, &(VkRect2D){{0, 0}, {w, h}});  // (a new command buffer has none, an old one the last pass's)
+    int out = g_present_out;
+    g_present_out = 2;  // (as it is: the Colour settings apply when it reaches the window)
+    present_view_fmt(cb, fmt, src, 0, 0, (float)w, (float)h, pv);
+    g_present_out = out;
+    dq_sync();
+    vk_end_color_pass(cb);
+    vk_full_barrier(cb);
+    g_stereo_left_valid = true;
+}
+
+// Inside the window image's rendering: the game image placed for the 3D mode (vk_present_draw with the mode off)
+void vk_present_draw_eyes(VkCommandBuffer cb, TexBackend *b, float vx, float vy, float vw, float vh, const float pv[8]) {
+    int mode = vk_stereo_mode();
+    if (!mode) { vk_present_draw(cb, b, vx, vy, vw, vh, pv); return; }
+    if (!b || !b->image || (b->aspect & ~VK_IMAGE_ASPECT_COLOR_BIT)) return;
+    VkImageView right = post_process(cb, b, pv[6] > 0 ? vw / pv[6] : vw, pv[7] > 0 ? vh / pv[7] : vh);
+    right = hud_composite(cb, b, right, pv[6] > 0 ? vw / pv[6] : vw, pv[7] > 0 ? vh / pv[7] : vh, pv[6] > 0 ? pv[6] : 1,
+                          pv[7] > 0 ? pv[7] : 1);
+    g_present_last = right;
+    memcpy(g_present_last_pv, pv, sizeof g_present_last_pv);
+    uint32_t w = (uint32_t)lroundf(vw), h = (uint32_t)lroundf(vh);
+    bool paired = g_stereo_eye == 1 && g_stereo_left_valid && g_stereo_left.image && g_stereo_left.width == w && g_stereo_left.height == h;
+    VkImageView left = paired ? post_view(&g_stereo_left) : right;
+    const float *lpv = paired ? g_flat_pv : pv;
+    {
+        static int lg = -1, nflat;
+        if (lg < 0) lg = getenv("ODYSSEY_LOG_STEREO") != NULL;
+        if (paired) g_stereo_pairs++; else g_stereo_flat++;
+        static int was = -1;  // (the changes: how long a new scene stays flat)
+        if (lg && (int)paired != was) {
+            was = paired;
+            LOG("[stereo] %s from window frame %llu\n", paired ? "pairs" : "flat", (unsigned long long)renderer_present_count());
+        }
+        if (lg && !paired && nflat++ < 20)
+            LOG("[stereo] flat window frame %llu: eye %d, left %s %ux%u, wanted %ux%u\n", (unsigned long long)renderer_present_count(),
+                g_stereo_eye, g_stereo_left_valid ? "kept" : "not kept", g_stereo_left.width, g_stereo_left.height, w, h);
+        if (lg && (g_stereo_pairs + g_stereo_flat) % 600 == 0)
+            LOG("[stereo] 600 window frames: %llu pairs, %llu flat\n", (unsigned long long)g_stereo_pairs, (unsigned long long)g_stereo_flat),
+                g_stereo_pairs = g_stereo_flat = 0;
+    }
+    g_stereo_left_valid = false;  // (used once)
+    float W = (float)g_vk.sc_extent.width, H = (float)g_vk.sc_extent.height;
+    if (mode == STEREO_LEIASR) {
+        extern bool vk_leiasr_compose(VkCommandBuffer cb, VkImageView left, const float lpv[8], VkImageView right, const float rpv[8],
+                                      float vx, float vy, float vw, float vh);
+        dq_sync();
+        // (Linux: woven into the window. Windows: shown by a window over this one, which keeps the flat picture)
+        if (!vk_leiasr_compose(cb, left, lpv, right, pv, vx, vy, vw, vh) && !g_present_hidden)
+            present_view(cb, right, vx, vy, vw, vh, pv);
+        return;
+    }
+    if (g_present_hidden) return;
+    if (mode == STEREO_SBS) {
+        present_view(cb, left, vx * 0.5f, vy, vw * 0.5f, vh, lpv);
+        present_view(cb, right, (W + vx) * 0.5f, vy, vw * 0.5f, vh, pv);
+    } else {
+        present_view(cb, left, vx, vy * 0.5f, vw, vh * 0.5f, lpv);
+        present_view(cb, right, vx, (H + vy) * 0.5f, vw, vh * 0.5f, pv);
+    }
+}
+
+// A split window's menu: the SDR UI image into one half (the viewport), squeezed; a = 1 / w, 1 / h, w, h (pixels of the
+// whole window), b.x = 1 side by side / 0 over-under. (Here, not among shaders.c's built-ins: those are part of the
+// prepared shader cache's identity, and a new one there would have every player prepare their shaders again.)
+VkShaderModule vk_stereo_ui_shader(void) {
+    static VkShaderModule m;
+    if (!m) {
+        extern VkShaderModule vk_compile_glsl(const char *src, int stage, const char *name);
+        m = vk_compile_glsl("#version 450\n"
+                            "layout(binding=0) uniform sampler2D ui;\n"
+                            "layout(push_constant) uniform P { vec4 a; vec4 b; } pc;\n"
+                            "layout(location=0) out vec4 o;\n"
+                            "void main() {\n"
+                            "  vec2 p = gl_FragCoord.xy * pc.a.xy;\n"
+                            "  vec2 uv = vec2(p.x >= 0.5 && pc.b.x > 0.5 ? (p.x - 0.5) * 2.0 : pc.b.x > 0.5 ? p.x * 2.0 : p.x,\n"
+                            "                 p.y >= 0.5 && pc.b.x < 0.5 ? (p.y - 0.5) * 2.0 : pc.b.x < 0.5 ? p.y * 2.0 : p.y);\n"
+                            "  vec4 u = texture(ui, uv);\n"
+                            "  o = vec4(u.rgb, 1.0 - u.a);\n"
+                            "}\n", STAGE_FRAGMENT, "ui_copy.frag");
+        if (!m) FATAL("the split window's UI shader failed to compile\n");
+    }
+    return m;
+}
+
+// The menu and overlays (device.c overlay_draw: drawn into an SDR image of their own) into both halves of a split window,
+// each squeezed, so they read on a 3D display; blended as the HDR UI is (post_pipeline_fmt flush: out = src + dst x
+// src.a with src = (premultiplied colour, 1 - coverage)).
+void vk_ui_stereo_draw(VkCommandBuffer cb, VkImageView ui, uint32_t w, uint32_t h) {
+    VkPipeline pipe = post_pipeline_fmt("ui_copy.frag", g_vk.sc_format, true);
+    VkDescriptorSet ds = vk_alloc_set(post_set_layout);
+    VkDescriptorImageInfo ii = {vk_default_sampler(true), ui, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet wr = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = ds, .dstBinding = 0, .descriptorCount = 1,
+                               .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
+    vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, post_layout, 0, 1, &ds, 0, NULL);
+    bool sbs = vk_stereo_mode() == STEREO_SBS;
+    float pc[8] = {1.0f / w, 1.0f / h, (float)w, (float)h, sbs ? 1.0f : 0.0f};
+    vkCmdPushConstants(cb, post_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32, pc);
+    for (int half = 0; half < 2; half++) {
+        VkViewport vp = sbs ? (VkViewport){half ? w * 0.5f : 0, 0, w * 0.5f, (float)h, 0, 1}
+                            : (VkViewport){0, half ? h * 0.5f : 0, (float)w, h * 0.5f, 0, 1};
+        VkRect2D sc = {{0, 0}, {w, h}};
+        vkCmdSetViewport(cb, 0, 1, &vp);
+        vkCmdSetScissor(cb, 0, 1, &sc);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+    }
+    VkViewport full = {0, 0, (float)w, (float)h, 0, 1};
     vkCmdSetViewport(cb, 0, 1, &full);
 }
 

@@ -157,6 +157,19 @@ bool rq_paint_window(void) { return atomic_load(&q_done) < atomic_load(&prio_win
 void rq_ask_stats(uint64_t *served, uint64_t *early) { *served = prio_served, *early = prio_early; }
 _Atomic uint64_t g_rq_idle_ns, g_rq_frame_ns, g_rq_destroy_ns;  // (vulkan/exec.c [hitch] breakdown)
 _Atomic uint64_t g_gt_sync_ns, g_gt_ask_ns, g_gt_vsync_ns;
+static void guest_write_run(RqGuestWrite *w) {
+    for (int i = 0; i < w->n; i++) memcpy((void *)(uintptr_t)w->addr[i], w->data, sizeof w->data);
+#ifndef __APPLE__
+    extern void renderer_guest_copies_drop(void);
+    renderer_guest_copies_drop();
+#endif
+    free(w);
+}
+void rq_guest_write(RqGuestWrite *w) {
+    if (rq_enabled()) rq_push(RQ_GUEST_WRITE, w, 0);
+    else guest_write_run(w);
+}
+
 static void *render_thread(void *arg) {
     (void)arg;
     RT_THREAD_NAME("render");
@@ -247,6 +260,7 @@ static void *render_thread(void *arg) {
         case RQ_ODYSSEY_POSE: odyssey_pose_render_frame(it.p); break;
 #ifndef __APPLE__
         case RQ_EXTRA_FRAME: { extern void renderer_extra_frame(bool on); renderer_extra_frame(it.a != 0); break; }
+        case RQ_STEREO_EYE: { extern void renderer_stereo_eye(int eye); renderer_stereo_eye((int)it.a); break; }
 #endif
 #ifndef __APPLE__
         case RQ_CPU_TEXEL: { extern void renderer_cpu_texel(RqCpuTexel *); renderer_cpu_texel(it.p); break; }
@@ -258,6 +272,7 @@ static void *render_thread(void *arg) {
         }
 #endif
 #ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
+        case RQ_GUEST_WRITE: guest_write_run(it.p); break;
         case RQ_DLSS_CAMERA: vk_dlss_set_camera(it.p); free(it.p); break;
 #endif
         }

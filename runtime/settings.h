@@ -68,6 +68,12 @@ extern const char *const g_language_codes[N_LANGUAGES];  // Persistencia; pt-BR 
 extern const char *const g_language_names[N_LANGUAGES];  // for the menu ("Auto", "Japanese", ..., "Spanish")
 
 enum { FG_OFF, FG_FSR, FG_DLSS, FG_COUNT };  // (frame_gen: AMD FSR - fsr3_sdk.c; NVIDIA DLSS - sl_glue.cpp)
+// Stereoscopic 3D (Display tab "3D display"; runtime/hle/odyssey_stereo.c draws the scene twice a frame from two cameras,
+// nvn/vulkan/exec.c puts the two pictures together, nvn/vulkan/leiasr.c / leiasr_linux.c weave them for a LeiaSR display):
+// SBS = side by side (each eye squeezed into half the width: 3D TVs and projectors), OU = over / under (half the
+// height each), LEIASR = the Leia SR runtime's weaver (Acer SpatialLabs, Samsung Odyssey 3D): Direct3D 11 on Windows, Vulkan on Linux
+enum { STEREO_OFF = 0, STEREO_SBS = 1, STEREO_OU = 2, STEREO_LEIASR = 3, STEREO_COUNT };
+static const char *const STEREO_NAMES[STEREO_COUNT] = {"off", "sbs", "ou", "leiasr"};
 enum { AUDIO_OUT_AUTO, AUDIO_OUT_STEREO, AUDIO_OUT_SURROUND, AUDIO_OUT_COUNT };  // (audio_output: Auto = 5.1 when the device has 6+ channels)
 
 typedef struct {
@@ -81,6 +87,16 @@ typedef struct {
     int antialias;       // AA_*: anti-aliasing of the game image before it is scaled to the window
     int dlss_mode, dlss_preset;  // Windows NVIDIA modes and model hints, applied during play
     bool temporal_off;   // the menu's Upscale method: Off (the default) - no temporal upscaler, whatever the modes below
+    int stereo_mode;        // STEREO_*: stereoscopic 3D output (Windows / Linux Vulkan)
+    float stereo_depth;     // 0.1..6 (%): the eyes' separation as the parallax of the far distance, in percent of the
+                            // picture's width (1.5: 1.5% - comfortable on a monitor; a TV across the room takes more)
+    bool stereo_auto_converge;  // on (default): the screen plane follows the camera's target (Mario, or what a cutscene
+                            // looks at), smoothed, snapping at a camera cut; off: stereo_convergence
+    int stereo_converge_scale;  // 50..200 (%): auto - the screen plane at this share of the target's distance (under 100:
+                            // Mario in front of the screen)
+    int stereo_convergence; // 100..20000: manual - the distance of the screen plane in the game's units (~1 cm each)
+    bool stereo_full_rate;  // 3D pictures at the full frame rate (twice the draws); off: the frame rate's draws shared by the eyes
+    bool stereo_swap_eyes;  // the left eye's picture on the right and the other way round (a display that expects it)
     int frame_gen;          // FG_*: frame generation (Windows; needs an Upscale method): a generated frame between each two
     int low_latency;        // 0 off, 1 on, 2 on + boost: NVIDIA Reflex (Streamline: sl_glue.cpp)
     int hud_edges;          // pictures wider than 16:9: 1 the HUD at the picture's edges (default), 0 in a centred 16:9 box

@@ -835,3 +835,25 @@ Delete, or None next to the binding, leaves it without a button or key. ||| Dele
 Off (the default). On with an HD texture pack. ||| Desligado (padrão). Ligue com um pacote de texturas HD.
 Buttons and keys ||| Botões e teclas
 Press it now... ||| Aperte agora...
+3D display ||| Tela 3D
+Stereoscopic 3D: the scene drawn once for each eye, for a 3D screen, TV or projector. ||| 3D estereoscópico: a cena desenhada uma vez para cada olho, para uma tela, TV ou projetor 3D.
+Off (the default) without a 3D display. It is about twice the work for the graphics card. ||| Desligado (padrão) sem uma tela 3D. É cerca do dobro do trabalho para a placa de vídeo.
+3D depth ||| Profundidade 3D
+How strong the 3D effect is. ||| A intensidade do efeito 3D.
+1.5% (the default) on a monitor, 2-3% on a TV across the room. ||| 1,5% (padrão) em um monitor, 2-3% em uma TV do outro lado da sala.
+Auto convergence ||| Convergência automática
+Keeps what the camera looks at at the depth of the screen, also in cutscenes. ||| Mantém o que a câmera olha na profundidade da tela, também nas cenas.
+Screen depth ||| Profundidade da tela
+Moves the whole picture nearer or farther than the screen (with Auto convergence). ||| Move a imagem inteira para mais perto ou mais longe que a tela (com a Convergência automática).
+100% (the default): Mario at the screen. ||| 100% (padrão): Mario na tela.
+Screen distance ||| Distância da tela
+How far away the depth of the screen is when Auto convergence is off. ||| A que distância fica a profundidade da tela quando a Convergência automática está desligada.
+1000 (the default). ||| 1000 (padrão).
+3D at the full frame rate ||| 3D na taxa de quadros completa
+A 3D picture for every frame instead of every second one. ||| Uma imagem 3D a cada quadro, em vez de a cada dois.
+Off (the default) for a steady rate. On with a fast PC. ||| Desligado (padrão) para uma taxa estável. Ligado em um PC rápido.
+Swap eyes ||| Trocar os olhos
+Exchanges the left and the right picture. ||| Troca a imagem esquerda pela direita.
+Off (the default). On if far things look nearer than close ones. ||| Desligado (padrão). Ligado se o que está longe parecer mais perto do que o que está perto.
+Side by side ||| Lado a lado
+Over / under ||| Acima / abaixo

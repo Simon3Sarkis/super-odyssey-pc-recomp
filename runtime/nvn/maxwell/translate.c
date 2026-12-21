@@ -3046,7 +3046,13 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
         }
         static long ordered_min = -1;
         if (ordered_min < 0) ordered_min = getenv("ODYSSEY_ORDERED_BLOCKS") ? atol(getenv("ODYSSEY_ORDERED_BLOCKS")) : 256;
-        c->ordered = ordered_min > 0 && (next >= ordered_min || kil_in_later_blk);
+        // The discard rule separately (ODYSSEY_ORDERED_KIL=0: off; default 1: as written): on AMD for Windows the
+        // ordered form of that fragment shader stops the GPU during the LavaWorldHomeStage load (#345, #348), while
+        // the large shaders' ordered form plays (1.4.10-1.5.0 ran the other kingdoms with it), so the quirk there
+        // turns off just this rule.
+        static long ordered_kil = -1;
+        if (ordered_kil < 0) ordered_kil = getenv("ODYSSEY_ORDERED_KIL") ? atol(getenv("ODYSSEY_ORDERED_KIL")) : 1;
+        c->ordered = ordered_min > 0 && (next >= ordered_min || (kil_in_later_blk && ordered_kil));
         c->nblocks = next;
     }
     // GLSL: a forward BRA over code that holds no label becomes an if block around that code, closed right before the

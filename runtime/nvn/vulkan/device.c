@@ -364,15 +364,16 @@ static void pick_device(void) {
 #ifdef _WIN32
     // AMD on Windows (#345, #342, #330, #321; RX 6800 / RX 6550M / 6900 XT / 6650 XT, driver 26.11.2): from 1.4.10 on the
     // GPU stops responding (TDR) during the LavaWorldHomeStage load. The only runtime change in 1.4.10 is the ordered-
-    // block emission (translate.c), used by default for fragment shaders with a discard in a non-entry block (the heat
-    // haze / steam shader). ODYSSEY_ORDERED_BLOCKS=0 plays cleanly, so ordered blocks are off by default on AMD here
+    // block emission (translate.c); the shader it hangs on is the one taking the discard rule (a fragment shader with a
+    // discard in a non-entry block, the heat haze / steam shader). The KIL rule off, large shaders (>= 256 blocks)
+    // still ordered, plays cleanly through the same load at 60 FPS: ordered blocks off only for the discard rule
     // (set in the environment, so the shader preparation's own processes get them too). ODYSSEY_GPU_QUIRKS=0: not
     // applied (tests).
     {
         const char *q = getenv("ODYSSEY_GPU_QUIRKS");
         if (g_vk.props.vendorID == 0x1002 && driver.driverID == VK_DRIVER_ID_AMD_PROPRIETARY && !(q && !atoi(q))) {
-            setenv("ODYSSEY_ORDERED_BLOCKS", "0", 0);
-            LOG("[vk] AMD on Windows: ordered shader blocks off (the GPU stops responding otherwise, #345)\n");
+            setenv("ODYSSEY_ORDERED_KIL", "0", 0);
+            LOG("[vk] AMD on Windows: ordered shader blocks off for the discard rule (the GPU stops responding otherwise, #345)\n");
         }
     }
 #endif

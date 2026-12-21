@@ -137,7 +137,7 @@ enum {
     AF_INET_G = 2, AF_INET6_G = 28, SOCK_STREAM_G = 1, SOCK_DGRAM_G = 2, SOL_SOCKET_G = 0xFFFF, SO_REUSEADDR_G = 4,
     SO_TYPE_G = 0x1008, SO_ERROR_G = 0x1007, IPPROTO_TCP_G = 6, TCP_NODELAY_G = 1,
 };
-enum { E_BADF = 9, E_AGAIN = 11, E_OPNOTSUPP = 95, E_AFNOSUPPORT = 97, E_NOTCONN = 107, E_CONNREFUSED = 111, E_INPROGRESS = 115 };
+enum { E_BADF = 9, E_AGAIN = 11, E_PIPE = 32, E_OPNOTSUPP = 95, E_AFNOSUPPORT = 97, E_NOTCONN = 107, E_CONNREFUSED = 111, E_INPROGRESS = 115 };
 enum { G_POLLIN = 1, G_POLLOUT = 4 };  // (the host's POLLIN / POLLOUT are macros: the guest's numbers here)
 enum { F_GETFL = 3, F_SETFL = 4, O_NONBLOCK_G = 0x800 };
 enum { FIONREAD_G = 0x4004667F, FIONBIO_G = 0x8004667E };
@@ -694,6 +694,43 @@ static void test_nonblock_connect(BsdHandler h, Server *srv) {
     pthread_join(th, NULL);
 }
 
+// A wait of 0 ms looks once and comes back; a Send with MSG_DONTWAIT into a full buffer is EAGAIN, not a wait; and a Send
+// to a peer that is gone is EPIPE - not a SIGPIPE, which would end the game.
+static void test_no_wait_and_gone_peer(BsdHandler h) {
+    Server one;
+    host_listen(&one, SOCK_STREAM);
+    int fd = sock_new(h, 2, AF_INET_G, SOCK_STREAM_G).ret;
+    GSockAddr a;
+    gsockaddr(&a, 0x7F000001u, port_of(&one));
+    sock_addr(h, 14, fd, &a);
+    int peer = accept(one.fd, NULL, NULL);
+    alarm(20);  // (these waited forever once)
+    GPoll p = {fd, G_POLLIN, 0};
+    Ret r = poll_g(h, &p, 1, 0);
+    check(r.ret == 0 && r.errno_ == 0, "Poll(0 ms) with nothing there: %d/%u", r.ret, r.errno_);
+    r = select_g(h, fd, 0);
+    check(r.ret == 0 && r.errno_ == 0, "Select(0 ms) with nothing there: %d/%u", r.ret, r.errno_);
+    static const char block[1 << 16];
+    do {
+        Call c;
+        call_init(&c, 10);
+        in32(&c, fd), in32(&c, 0x80);  // (MSG_DONTWAIT)
+        buf(&c, (void *)block, sizeof block, false);
+        r = run(&c, h);
+    } while (r.ret > 0);
+    check(r.ret == -1 && r.errno_ == E_AGAIN, "Send(MSG_DONTWAIT) into a full buffer: %d/%u (EAGAIN 11)", r.ret, r.errno_);
+    alarm(0);
+    close(peer);
+    close(one.fd);
+    for (int i = 0; i < 100 && (r.ret > 0 || r.errno_ == E_AGAIN); i++) {
+        r = send_g(h, 10, fd, "x", 1, NULL);
+        usleep(1000);
+    }
+    r = send_g(h, 10, fd, "x", 1, NULL);
+    check(r.ret == -1 && r.errno_ == E_PIPE, "Send to a peer that is gone: %d/%u (EPIPE 32)", r.ret, r.errno_);
+    by_fd(h, 26, fd, 0, false);
+}
+
 // A port nobody listens on: the host's RST is the guest's ECONNREFUSED (111).
 static void test_refused(BsdHandler h) {
     Server s;
@@ -1038,9 +1075,6 @@ static void test_dns(void) {
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
-#ifdef SIGPIPE
-    signal(SIGPIPE, SIG_IGN);  // (a send to a closed peer is EPIPE here, as it is EPIPE for the guest: MSG_NOSIGNAL)
-#endif
     probe_localhost();
     Server tcp, udp;
     if (host_listen(&tcp, SOCK_STREAM) || host_listen(&udp, SOCK_DGRAM)) {
@@ -1055,6 +1089,7 @@ int main(void) {
     test_peer_close(test_bsd_u);
     test_nonblock_connect(test_bsd_s, &tcp);
     test_refused(test_bsd_u);
+    test_no_wait_and_gone_peer(test_bsd_u);
     test_udp(test_bsd_s, &udp);
     test_services_agree();
     test_dns();

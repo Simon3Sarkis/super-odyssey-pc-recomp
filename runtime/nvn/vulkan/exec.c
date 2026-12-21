@@ -14177,6 +14177,7 @@ static int g_stereo_eye = 2;
 // are dropped with it - guest_copy: "within a command list nothing writes guest memory", and between the two eyes'
 // lists the game has rewritten what depends on the eye)
 void renderer_stereo_eye(int eye) {
+    if (eye == g_stereo_eye) return;  // (2D: the same flat eye every draw, no guest copies dropped)
     g_stereo_eye = eye;
     guest_copy_flush();
 }

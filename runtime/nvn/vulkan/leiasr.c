@@ -578,7 +578,7 @@ bool vk_leiasr_compose(VkCommandBuffer cb, VkImageView left, const float lpv[8],
 void vk_leiasr_after_present(void) {
     bool on = vk_stereo_mode() == STEREO_LEIASR && L.ok && !L.failed;
     bool lens = on && !menu_is_open();  // (the lens off with the mode, and for the menu: a flat picture, in 2D)
-    if (L.ok && lens == L.lens_said) { sr_lens(lens); L.lens_said = !lens; }
+    if (L.ok && lens != L.lens_said) { sr_lens(lens); L.lens_said = lens; }
     if (!on) {
         if (L.ok) child_show(false);
         return;

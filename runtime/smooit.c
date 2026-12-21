@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #include "download.h"
@@ -203,7 +204,11 @@ static bool jet_server(Jet *j, SmooServer *s) {
         return false;
     }
 }
-static bool usable(const SmooServer *s) { return s->host[0] && s->port >= 1 && s->port <= 65535; }
+bool smooit_host_ok(const char *host) {
+    size_t n = strspn(host, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_");
+    return n > 0 && n < SMOOIT_HOST_MAX && !host[n];
+}
+static bool usable(const SmooServer *s) { return smooit_host_ok(s->host) && s->port >= 1 && s->port <= 65535; }
 // "servers": an array of server objects (the shape in the brief's excerpt) or an object of them (what
 // api.smoo.it/servers.json really is). Both are accepted; the entries' own fields give the host and port.
 static int jet_servers(Jet *j, SmooServer *out, int max) {
@@ -492,4 +497,42 @@ const char *swkbd_smoo_prefill(const char *header, const char *server, char *buf
     if (port) snprintf(buf, cap, "%ld", v);
     else snprintf(buf, cap, "%.*s", (int)host_len, server);
     return buf;
+}
+
+// ---- the mod's SD card files
+#define MOD_LIST_MARK "# smoo.it's server list, written by the app at each start"
+
+static FILE *mod_file(const char *sd, const char *name, const char *mode) {
+    char path[1200];
+    if (snprintf(path, sizeof path, "%s/SMOO-Plus/%s", sd, name) >= (int)sizeof path) return NULL;
+    if (mode[0] == 'w') {
+        mkdir(sd, 0755);
+        char *slash = strrchr(path, '/');
+        *slash = 0, mkdir(path, 0755), *slash = '/';
+    }
+    return fopen(path, mode);
+}
+bool smooit_mod_server(const char *sd, const char *server) {
+    char host[SMOOIT_HOST_MAX], port[8];
+    if (!swkbd_smoo_prefill("IP Address", server, host, sizeof host) ||
+        !swkbd_smoo_prefill("Port", server, port, sizeof port) || !smooit_host_ok(host))
+        return false;
+    FILE *f = mod_file(sd, "Server.txt", "wb");
+    if (!f) return false;
+    bool ok = fprintf(f, "%s|%s\n", host, port) > 0;
+    return fclose(f) == 0 && ok;
+}
+bool smooit_mod_list(const char *sd, const SmooServer *list, int n) {
+    if (n <= 0) return false;
+    FILE *f = mod_file(sd, "ServerList.txt", "rb");
+    if (f) {
+        char mark[sizeof MOD_LIST_MARK] = "";
+        size_t got = fread(mark, 1, sizeof mark - 1, f);
+        fclose(f);
+        if (got != sizeof mark - 1 || memcmp(mark, MOD_LIST_MARK, got)) return false;  // (the player's own)
+    }
+    if (!(f = mod_file(sd, "ServerList.txt", "wb"))) return false;
+    fprintf(f, "%s (delete this line to keep your own)\n", MOD_LIST_MARK);
+    for (int i = 0; i < n; i++) fprintf(f, "%s|%s|%d\n", list[i].host, list[i].host, list[i].port);
+    return fclose(f) == 0;
 }

@@ -710,6 +710,7 @@ void settings_load(void) {
         else if (!strcmp(key, "player_name")) snprintf(g_settings.player_name, sizeof g_settings.player_name, "%s", val);
         // (the online mod's server, "host:port"; empty = no choice. ASCII, so a plain snprintf is enough)
         else if (!strcmp(key, "smoo_server")) snprintf(g_settings.smoo_server, sizeof g_settings.smoo_server, "%s", val);
+        else if (!strcmp(key, "smoo_server_used")) snprintf(g_settings.smoo_server_used, sizeof g_settings.smoo_server_used, "%s", val);
         else if (!strcmp(key, "hdr")) g_settings.hdr = atoi(val) != 0;
         else if (!strcmp(key, "hdr_peak")) g_settings.hdr_peak = clampi(atoi(val), 400, 10000);
         else if (!strcmp(key, "hdr_game_white")) g_settings.hdr_game_white = clampi(atoi(val), 80, 500);
@@ -926,6 +927,7 @@ void settings_save(void) {
     fprintf(f, "gpu = %s\n", g_settings.gpu[0] ? g_settings.gpu : "auto");
     fprintf(f, "player_name = %s\n", g_settings.player_name);
     fprintf(f, "smoo_server = %s\n", g_settings.smoo_server);
+    fprintf(f, "smoo_server_used = %s\n", g_settings.smoo_server_used);
     fprintf(f, "hdr = %d\n", g_settings.hdr);
     fprintf(f, "hdr_peak = %d\n", g_settings.hdr_peak);
     fprintf(f, "hdr_game_white = %d\n", g_settings.hdr_game_white);
@@ -1095,6 +1097,7 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     memcpy(g_settings.gpu, keep.gpu, sizeof keep.gpu);
     memcpy(g_settings.player_name, keep.player_name, sizeof keep.player_name);
     memcpy(g_settings.smoo_server, keep.smoo_server, sizeof keep.smoo_server);  // (the player's server choice, as the name)
+    memcpy(g_settings.smoo_server_used, keep.smoo_server_used, sizeof keep.smoo_server_used);
     settings_save();
     LOG("[settings] restored the defaults (as the Switch)%s%s\n", backup && backup[0] ? "; the old settings kept as " : "",
         backup && backup[0] ? backup : "");

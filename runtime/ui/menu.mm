@@ -2314,8 +2314,8 @@ static void tab_audio(void) {
 
 // The online mod's server (runtime/smooit.h, settings smoo_server): smoo.it's public list, one row that starts the
 // download in the background and one refresh button. "Ask in the game" (the first choice, the empty setting) is
-// today's behaviour: the mod's own keyboard asks for the address. Picking a server only sets what the keyboard is
-// filled in with - the mod keeps its own copy in its save, so it is switched from the mod's menu, with this prefill.
+// today's behaviour: the mod's own keyboard asks for the address. A picked server is given to the mod at the next start
+// (main.c give_mod_server), once: the mod keeps it in its own save, and its own menu can still change it.
 static void online_server_rows(void) {
     const char *cur = g_settings.smoo_server;
     if (!g_settings.online) {
@@ -2356,9 +2356,8 @@ static void online_server_rows(void) {
     else if (status[0]) snprintf(extra, sizeof extra, "\n\n%s", status);
     char desc[1400];
     snprintf(desc, sizeof desc,
-             "The list comes from smoo.it. The online mod asks for a server the first time and keeps it in its save. "
-             "To switch later, pick one here and then use the mod's own menu (pause menu -> the mod's settings -> "
-             "Change Server IP / Port): the keyboard comes filled in.%s%s",
+             "The list comes from smoo.it. The game joins the server you pick from its next start. The mod's own menu "
+             "(pause menu -> the mod's settings) can switch while you play.%s%s",
              cur[0] && sel == 0 ? "\n\nThe server saved now isn't in the list." : "", extra);
     int choice = sel;
     opt_next_dropdown();
@@ -2369,6 +2368,7 @@ static void online_server_rows(void) {
             const SmooServer *s = &srv[order[choice - 1]];
             snprintf(g_settings.smoo_server, sizeof g_settings.smoo_server, "%s:%d", s->host, s->port);
         }
+        g_settings.smoo_server_used[0] = 0;
         settings_save();
     }
     {   // One's own server, not in smoo.it's list (#266): "host:port" (the mod's port 1027 when none is given). Only
@@ -2377,19 +2377,19 @@ static void online_server_rows(void) {
         if (!opt_text_editing("Custom server")) snprintf(typed, sizeof typed, "%s", sel == 0 ? cur : "");
         if (opt_text("Custom server", typed, sizeof typed, "host:port",
                      "Your own server, or one that isn't in the list: its address and port, e.g. 192.168.1.20:1027 "
-                     "(1027 when no port is given). Then, as with a picked server, the mod's keyboard comes filled in "
-                     "with it. Empty: ask in the game.")) {
+                     "(1027 when no port is given). Used from the next start. Empty: ask in the game.")) {
             char host[96];
             int port = 1027;
             const char *colon = strrchr(typed, ':');
             size_t hl = colon ? (size_t)(colon - typed) : strlen(typed);
             snprintf(host, sizeof host, "%.*s", (int)(hl < sizeof host ? hl : sizeof host - 1), typed);
             if (colon) port = atoi(colon + 1);
-            bool ok = host[0] && strlen(host) < SMOOIT_HOST_MAX && port > 0 && port < 65536 && !strchr(host, ' ') &&
+            bool ok = smooit_host_ok(host) && port > 0 && port < 65536 &&
                       (strchr(host, '.') || !strcmp(host, "localhost"));
             if (!typed[0]) g_settings.smoo_server[0] = 0, settings_save();
             else if (ok) {
                 snprintf(g_settings.smoo_server, sizeof g_settings.smoo_server, "%s:%d", host, port);
+                g_settings.smoo_server_used[0] = 0;
                 settings_save();
             }  // (not an address: the saved one stays, and the row shows it again)
         }

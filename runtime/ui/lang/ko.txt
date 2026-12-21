@@ -276,6 +276,11 @@ High (2x) ||| 높음 (2x)
 Ultra (4x) ||| 울트라 (4x)
 Shadow quality ||| 그림자 품질
 Draw distance ||| 표시 거리
+Distant animation ||| 먼 거리 애니메이션
+Smooth ||| 부드럽게
+How often characters farther away get a new pose. The game animates them in steps by their distance (every 2nd to every 15th frame: the citizens of New Donk City walk in jerks). Medium: smooth twice as far, then every 2nd to 4th frame. Smooth: every character every frame. No clear cost was measured in New Donk City (Draw distance Very high, the same spot: 59 FPS with Switch, 58 with Smooth). Switch: as on the Switch. Changes at once. ||| 멀리 있는 캐릭터가 새 포즈를 얼마나 자주 받는지 정합니다. 게임은 거리에 따라 캐릭터를 끊어서 움직입니다(2프레임마다에서 15프레임마다까지: 뉴 동크 시티의 시민들이 뚝뚝 끊기며 걷습니다). 보통: 두 배 먼 곳까지 부드럽게, 그 너머는 2~4프레임마다. 부드럽게: 모든 캐릭터가 매 프레임. 뉴 동크 시티에서 뚜렷한 비용은 측정되지 않았습니다(표시 거리 매우 높음, 같은 장소: Switch 59 FPS, 부드럽게 58 FPS). Switch: Switch와 같음. 즉시 바뀝니다.
+How smoothly characters farther away move (the game animates them in steps). ||| 멀리 있는 캐릭터가 얼마나 부드럽게 움직이는지(게임은 끊어서 움직입니다).
+Switch (the default, as on the Switch). Medium or Smooth for smoothly walking crowds; no clear cost was measured. ||| Switch(기본값, Switch와 같음). 군중이 부드럽게 걷게 하려면 보통 또는 부드럽게; 뚜렷한 비용은 측정되지 않았습니다.
 Very high ||| 매우 높음
 Enemies, coins, characters and other objects appear from farther away, and models switch to their simpler versions and fade out farther away. High: twice the Switch's distances, Very high: four times. Faraway objects then also keep moving, as they do near you. Costs CPU and GPU time in large kingdoms. Very high is heavy: in New Donk City it halved the frame rate on a fast PC (120 to about 60 FPS); High costs nothing there. The landscape itself is unchanged. Switch: as on the Switch. Changes at once. ||| 적, 코인, 캐릭터 등의 오브젝트가 더 먼 곳에서부터 보이고, 모델이 더 멀리에서 단순한 버전으로 바뀌거나 사라집니다. 높음: Switch 거리의 2배, 매우 높음: 4배. 먼 곳의 오브젝트도 가까이 있을 때처럼 계속 움직입니다. 큰 왕국에서 CPU와 GPU 시간을 더 씁니다. 매우 높음은 무겁습니다: 뉴 동크 시티에서 빠른 PC의 프레임 레이트가 절반이 되었습니다(120에서 약 60 FPS); 높음은 그곳에서 비용이 없었습니다. 지형 자체는 바뀌지 않습니다. Switch: Switch와 같음. 바로 적용됩니다.
 Low (0.5x) ||| 낮음 (0.5x)

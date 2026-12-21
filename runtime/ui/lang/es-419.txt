@@ -106,6 +106,11 @@ Bloom quality ||| Calidad del bloom
 Bloom ||| Bloom
 Ambient occlusion ||| Oclusión ambiental
 Draw distance ||| Distancia de dibujado
+Distant animation ||| Animación lejana
+Smooth ||| Fluida
+How often characters farther away get a new pose. The game animates them in steps by their distance (every 2nd to every 15th frame: the citizens of New Donk City walk in jerks). Medium: smooth twice as far, then every 2nd to 4th frame. Smooth: every character every frame. No clear cost was measured in New Donk City (Draw distance Very high, the same spot: 59 FPS with Switch, 58 with Smooth). Switch: as on the Switch. Changes at once. ||| Con qué frecuencia los personajes más lejanos reciben una nueva pose. El juego los anima a saltos según la distancia (cada 2 a cada 15 fotogramas: los ciudadanos de Nueva Donk caminan a tirones). Medio: fluido el doble de lejos y luego cada 2 a 4 fotogramas. Fluida: todos los personajes en cada fotograma. En Nueva Donk no se midió un costo claro (Distancia de dibujado Muy alto, el mismo lugar: 59 FPS con Switch, 58 con Fluida). Switch: como en la Switch. Se aplica al instante.
+How smoothly characters farther away move (the game animates them in steps). ||| Qué tan fluido se mueven los personajes más lejanos (el juego los anima a saltos).
+Switch (the default, as on the Switch). Medium or Smooth for smoothly walking crowds; no clear cost was measured. ||| Switch (el predeterminado, como en la Switch). Medio o Fluida para multitudes que caminan con fluidez; no se midió un costo claro.
 Smooth color gradients ||| Gradientes de color suaves
 Motion blur ||| Desenfoque de movimiento
 HUD and menu quality ||| Calidad del HUD y menús

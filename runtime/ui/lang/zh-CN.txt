@@ -256,6 +256,11 @@ High (2x) ||| 高 (2x)
 Ultra (4x) ||| 超高 (4x)
 Shadow quality ||| 阴影质量
 Draw distance ||| 视距
+Distant animation ||| 远处动画
+Smooth ||| 流畅
+How often characters farther away get a new pose. The game animates them in steps by their distance (every 2nd to every 15th frame: the citizens of New Donk City walk in jerks). Medium: smooth twice as far, then every 2nd to 4th frame. Smooth: every character every frame. No clear cost was measured in New Donk City (Draw distance Very high, the same spot: 59 FPS with Switch, 58 with Smooth). Switch: as on the Switch. Changes at once. ||| 远处角色多久获得一次新姿势。游戏按距离分步播放他们的动画（每 2 帧到每 15 帧一次：New Donk City 的市民走路一顿一顿的）。中：两倍距离内流畅，更远处每 2 到 4 帧一次。流畅：所有角色每帧都更新。在 New Donk City 中未测出明显开销（视距超高，同一位置：Switch 59 FPS，流畅 58 FPS）。Switch：与 Switch 相同。立即生效。
+How smoothly characters farther away move (the game animates them in steps). ||| 远处角色移动得多流畅（游戏分步播放他们的动画）。
+Switch (the default, as on the Switch). Medium or Smooth for smoothly walking crowds; no clear cost was measured. ||| Switch（默认，与 Switch 相同）。想让人群走得流畅可选中或流畅；未测出明显开销。
 Very high ||| 超高
 Enemies, coins, characters and other objects appear from farther away, and models switch to their simpler versions and fade out farther away. High: twice the Switch's distances, Very high: four times. Faraway objects then also keep moving, as they do near you. Costs CPU and GPU time in large kingdoms. Very high is heavy: in New Donk City it halved the frame rate on a fast PC (120 to about 60 FPS); High costs nothing there. The landscape itself is unchanged. Switch: as on the Switch. Changes at once. ||| 敌人、金币、角色和其他物体从更远处出现，模型在更远处才切换为简化版本并淡出。高：为 Switch 视距的两倍，超高：四倍。远处物体也会像近处一样保持移动。在大型国度中消耗 CPU 和 GPU 时间。超高非常吃性能：在 New Donk City 中，快速 PC 上的帧率减半（120 到约 60 FPS）；高的开销则可以忽略。地形本身不变。Switch：与 Switch 相同。立即生效。
 Low (0.5x) ||| 低 (0.5x)

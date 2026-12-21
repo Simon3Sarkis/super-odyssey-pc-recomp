@@ -16,3 +16,5 @@ _ZN4sead6system15PrintStringImplEPKci
 _ZNK18ProjectCameraInput14calcInputStickEPN4sead7Vector2IfEE
 # Odyssey: the save's text language, then the menu's Language over it (runtime/hle/odyssey_language.c)
 _ZN14GameDataHolder44readFromSaveDataBufferCommonFileOnlyLanguageEv
+# Odyssey: the hit sensors' overlap test, natively (runtime/hle/odyssey_hitsensor.c)
+_ZN2al17HitSensorDirector7executeEv

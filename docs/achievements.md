@@ -12,8 +12,9 @@ The code: `runtime/achievements.c` (the channel, written from RecompAchievements
 | Event | When |
 | --- | --- |
 | `kingdom_<k>` | The kingdom's story is done (not for the Mushroom Kingdom) |
-| `story_<k>_<n>` | The kingdom's story number became n (2 and up). The game moves it as the story goes on, not always one up |
+| `story_<k>_<n>` | The kingdom's story has reached step n (2 and up). The game moves it as the story goes on, not always one up; a loaded save sends every step up to its number |
 | `moons_all_<k>` | Every Power Moon of the kingdom |
+| `moons_all_toad` | All 14 of Captain Toad's Power Moons |
 | `moons_999` | 999 moons in all |
 | `game_clear` | The game beaten |
 | `boss_<b>_<k>` | Boss b beaten in kingdom k |
@@ -52,8 +53,8 @@ one. "Tested" means checked with saves and test switches, not by playing through
 | 2 | Take that, Topper! | `boss_topper_cap` | built, not played |  |
 | 3 | Topper topped | `boss_topper_cap_nohit` | built, not played |  |
 | 4 | Careful, Dinosaurs ahead! | `kingdom_cascade` | tested |  |
-| 5 | Freezing Desert | - | open | a story_sand_<n> event: which number is the Day Ice part, to be read in Test Mode on a real play |
-| 6 | Who turned off the Sun? | - | open | a story_sand_<n> event: which number is the Night Ice part, to be read in Test Mode on a real play |
+| 5 | Freezing Desert | `story_sand_2` | built, not played | Sand's scenario 1 is the first daytime visit with ice; beating Hariet (its first Multi Moon) makes it 2 and brings the night |
+| 6 | Who turned off the Sun? | `story_sand_3` | built, not played | Sand's scenario 2 is the night with ice; beating Knucklotec (its second Multi Moon) makes it 3, the main clear (`ClearMainScenario`), and melts the ice |
 | 7 | Hot Desert | `kingdom_sand` | tested |  |
 | 8 | Freezing Lake | `kingdom_lake` | tested |  |
 | 9 | Overgrown Infrastructure | `kingdom_wooded` | tested |  |
@@ -66,7 +67,7 @@ one. "Tested" means checked with saves and test switches, not by playing through
 | 16 | This place looks ruined.. | `kingdom_ruined` | tested |  |
 | 17 | Overthrowing them all in his domain | `kingdom_bowser` | tested |  |
 | 18 | Plumbing job on the Moon | `kingdom_moon` | tested |  |
-| 19 | Home sweet home | - | open | not built: the game has no "story done" for the Mushroom Kingdom (story_mushroom_<n> may do; to be read in Test Mode) |
+| 19 | Home sweet home | `story_mushroom_3` | built, not played | the Mushroom Kingdom's post-game story state (a completed save has it) |
 | 20 | Dark, Darker | `kingdom_dark` | tested |  |
 | 21 | Dark, Darker, yet Darker | `kingdom_darker` | tested |  |
 | 22 | Walk in the Park | `boss_broode_cascade` | built, not played |  |
@@ -150,6 +151,6 @@ one. "Tested" means checked with saves and test switches, not by playing through
 | 100 | Star Collector - Mushroom Kingdom | `moons_all_mushroom` | tested |  |
 | 101 | Moon Collector - Dark Side | `moons_all_dark` | tested |  |
 | 102 | Moon Collector - Darker Side | `moons_all_darker` | tested |  |
-| 103 | I'll be your 1-Up Girl! | `kingdom_metro` | to check | the same event as "Complete Metro Kingdom" (the story ends with the festival): to be checked |
-| 104 | Thanks, Captain Toad! | - | open | not built yet: needs the game's list of Captain Toad's moons |
+| 103 | I'll be your 1-Up Girl! | `story_metro_4` | built, not played | the first festival (scenario 3) is completed at scenario 4 (peace, the main clear); was the same event as #12 |
+| 104 | Thanks, Captain Toad! | `moons_all_toad` | tested | all 14 of the hint list's Captain Toad moons (`キノピオ隊長` objects) |
 | 105 | 999 Moons! That's a lotta Moons! | `moons_999` | tested |  |

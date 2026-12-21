@@ -25,14 +25,16 @@
    "title": "Freezing Desert",
    "description": "Complete the Day Ice variant of Sand Kingdom",
    "points": 5,
-   "type": "progression"
+   "type": "progression",
+   "event": "story_sand_2"
   },
   {
    "id": 6,
    "title": "Who turned off the Sun?",
    "description": "Complete the Night Ice variant of Sand Kingdom",
    "points": 5,
-   "type": "progression"
+   "type": "progression",
+   "event": "story_sand_3"
   },
   {
    "id": 7,
@@ -135,7 +137,8 @@
    "title": "Home sweet home",
    "description": "Complete Mushroom Kingdom",
    "points": 5,
-   "type": "progression"
+   "type": "progression",
+   "event": "story_mushroom_3"
   },
   {
    "id": 20,
@@ -856,14 +859,15 @@
    "description": "Complete the Festival in Metro Kingdom",
    "points": 5,
    "type": "progression",
-   "event": "kingdom_metro"
+   "event": "story_metro_4"
   },
   {
    "id": 104,
    "title": "Thanks, Captain Toad!",
    "description": "Collect all 14 Moons from Captain Toad",
    "points": 10,
-   "bonus": true
+   "bonus": true,
+   "event": "moons_all_toad"
   },
   {
    "id": 105,

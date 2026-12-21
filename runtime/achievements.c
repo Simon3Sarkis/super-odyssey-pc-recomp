@@ -16,6 +16,7 @@
 // log and to rl_achievements_test.log (or RL_ACH_TEST_LOG). With a list, an event name that isn't on it is marked
 // PROBLEM, so a typo shows straight away.
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -164,10 +165,16 @@ void ach_presence(const char *text) {
 #ifdef _WIN32
 static HANDLE g_pipe = INVALID_HANDLE_VALUE;
 static bool conn_open(void) {
-    g_pipe = CreateFileA(g_session, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-    if (g_pipe == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY && WaitNamedPipeA(g_session, 500))
-        g_pipe = CreateFileA(g_session, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-    return g_pipe != INVALID_HANDLE_VALUE;
+    // The launcher passes the full pipe path; a bare name is accepted too (the SDK does the same).
+    char path[600];
+    if (!strncmp(g_session, "\\\\.\\pipe\\", 9)) snprintf(path, sizeof path, "%s", g_session);
+    else snprintf(path, sizeof path, "\\\\.\\pipe\\%s", g_session);
+    for (int tries = 0; tries < 4; tries++) {
+        g_pipe = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+        if (g_pipe != INVALID_HANDLE_VALUE) return true;
+        if (GetLastError() != ERROR_PIPE_BUSY || !WaitNamedPipeA(path, 500)) break;
+    }
+    return false;
 }
 static void conn_close(void) {
     if (g_pipe != INVALID_HANDLE_VALUE) CloseHandle(g_pipe);
@@ -193,6 +200,9 @@ static int g_fd = -1;
 static bool conn_open(void) {
     struct sockaddr_un a;
     memset(&a, 0, sizeof a);
+#if defined(__APPLE__) || defined(__FreeBSD__)
+    a.sun_len = (uint8_t)(offsetof(struct sockaddr_un, sun_path) + strlen(g_session) + 1);
+#endif
     a.sun_family = AF_UNIX;
     if (strlen(g_session) >= sizeof a.sun_path) return false;
     memcpy(a.sun_path, g_session, strlen(g_session) + 1);
@@ -326,7 +336,9 @@ void ach_start(void) {
         LOG("[ach] achievements: RecompLauncher's channel %s\n", g_session);
         return;
     }
-    if (t && *t) {
+    if (!(s && *s) && getenv("RECOMPLAUNCHER") && !(t && *t))
+        LOG("[ach] started by RecompLauncher without RL_SESSION: achievements are off (the launcher sets it only when they are on for this account)\n");
+    if (t && *t && strcmp(t, "0")) {
         g_on = g_test = true;
         if (strcmp(t, "1")) {
             FILE *f = fopen(t, "rb");

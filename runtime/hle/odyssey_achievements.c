@@ -3,7 +3,8 @@
 //
 // From the save (GameDataFile, read every second and when a scene starts; the names as in OdysseyDecomp):
 //   kingdom_<k>          the kingdom's main story done (isClearWorldMainScenario; not for the Mushroom Kingdom)
-//   story_<k>_<n>        the kingdom's story at step n, from 2 (its scenario number, +0x7d8; 1.4.1 +0x7e0)
+//   story_<k>_<n>        the kingdom's story at step n, from 2 (its scenario number, +0x7d8; 1.4.1 +0x7e0);
+//                        a loaded save sends every step up to its number
 //   moons_all_<k>        every Power Moon of the kingdom (calcIsGetShineAllInWorld)
 //   moons_999            999 moons in all (the per-kingdom counts, +0x858; 1.4.1 +0x8a0)
 //   game_clear           the game beaten (isGameClear)
@@ -56,9 +57,9 @@ static const char *key_of(const char *stage) {
 // ---- the save's state
 #define MAX_WORLD 24
 typedef struct {
-    bool valid, clear, game_clear, moons999;
+    bool valid, clear, game_clear, moons999, toad_all;
     bool done[MAX_WORLD], all[MAX_WORLD];
-    int scenario[MAX_WORLD], nworld, total;
+    int scenario[MAX_WORLD], nworld, total, toad_got, toad_total;
     const char *key[MAX_WORLD];
 } SaveState;
 static SaveState g_save;
@@ -111,10 +112,18 @@ static bool read_save(Cpu *c, uint64_t file, SaveState *s) {
             uint64_t stage = *(uint64_t *)(uintptr_t)(h + 8);
             int w = *(int32_t *)(uintptr_t)(h + 0x1cc);
             if (guest_str(stage) && *(const char *)(uintptr_t)stage && w >= 0 && w < n) have[w]++;
+            // Captain Toad's 14 Power Moons: the hint list names their objects "キノピオ隊長" (Captain Toad),
+            // including the fish shadow in Sand Kingdom (14 in all; HintInfo::objectName at +0x140).
+            uint64_t on = *(uint64_t *)(uintptr_t)(h + 0x140);
+            if (guest_str(on) && strstr((const char *)(uintptr_t)on, "\xE3\x82\xAD\xE3\x83\x8E\xE3\x83\x94\xE3\x82\xAA\xE9\x9A\x8A\xE9\x95\xB7")) {
+                s->toad_total++;
+                if (*(uint8_t *)(uintptr_t)(h + 0x1d1)) s->toad_got++;
+            }
         }
         for (int w = 0; w < n; w++) s->all[w] = s->all[w] && have[w] > 0;
     } else
         for (int w = 0; w < n; w++) s->all[w] = false;
+    s->toad_all = s->toad_total >= 14 && s->toad_got >= s->toad_total;
     s->valid = true;
     return true;
 }
@@ -130,12 +139,17 @@ static void send_changes(const SaveState *was, const SaveState *now, bool earlie
         if (now->done[w] && !(before && was->done[w]) && strcmp(k, "mushroom")) snprintf(ev, sizeof ev, "kingdom_%s", k), ach_event(ev, earlier);
         if (now->all[w] && !(before && was->all[w])) snprintf(ev, sizeof ev, "moons_all_%s", k), ach_event(ev, earlier);
         // (the number the game gives the kingdom's state: it moves as the story goes on, not always one up - a
-        // completed save has numbers below a half-played one's. Each new one is sent; 1, every kingdom's at the
-        // start, is not)
-        int n = now->scenario[w];
-        if (n >= 2 && n < 64 && !(before && was->scenario[w] == n)) snprintf(ev, sizeof ev, "story_%s_%d", k, n), ach_event(ev, earlier);
+        // completed save has numbers below a half-played one's. A loaded save has reached every step up to its
+        // number, so all of them go (earlier); a change sends the new one or those a jump skipped; 1, every
+        // kingdom's at the start, is not)
+        int n = now->scenario[w], prev = before ? was->scenario[w] : 0;
+        if (n >= 2 && n < 64) {
+            int from = !before ? 2 : prev < n ? (prev < 2 ? 2 : prev + 1) : prev == n ? n + 1 : n;
+            for (int m = from; m <= n; m++) snprintf(ev, sizeof ev, "story_%s_%d", k, m), ach_event(ev, earlier);
+        }
     }
     if (now->moons999 && !(was->valid && was->moons999)) ach_event("moons_999", earlier);
+    if (now->toad_all && !(was->valid && was->toad_all)) ach_event("moons_all_toad", earlier);
     if (now->game_clear && !(was->valid && was->game_clear)) ach_event("game_clear", earlier);
 }
 
@@ -215,6 +229,16 @@ static void escape_done(const char *how) {
 }
 
 static uint64_t g_seen_frame[NHOOK], g_seen_keeper[NHOOK];
+// In-place reboot (Restart from the menu): forget the last boot's save, fights and scene before the hooks run again.
+RT_ON_RESET(achievements_reset) {
+    memset(&g_save, 0, sizeof g_save);
+    g_load_pending = true, g_file = 0;
+    memset(g_fight, 0, sizeof g_fight);
+    memset(g_seen_frame, 0, sizeof g_seen_frame), memset(g_seen_keeper, 0, sizeof g_seen_keeper);
+    g_scene_hurt = false, g_hp = -1, g_kingdom = NULL;
+    g_escape = g_escape_postgame = false;
+    g_last_stage[0] = 0;
+}
 static void on_nerve(Cpu *c, int i) {  // (no guest calls here: what the frames read is used)
     const Hook *h = &k_hooks[i];
     uint64_t now = renderer_present_count(), keeper = c->x[1];

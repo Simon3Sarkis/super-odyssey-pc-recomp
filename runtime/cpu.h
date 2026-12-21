@@ -125,9 +125,8 @@ enum { ATOMIC_OP_ADD, ATOMIC_OP_CLR, ATOMIC_OP_EOR, ATOMIC_OP_SET, ATOMIC_OP_SMA
        ATOMIC_OP_UMAX, ATOMIC_OP_UMIN, ATOMIC_OP_SWP, ATOMIC_OP_BIC };
 
 #define ATOMIC_RMW(N, T, ST, UT, MO, ORDER)                                                \
-    static inline uint64_t atomic_##MO##_rmw##N(uint64_t a, int op, uint64_t r, uint64_t rs) { \
+    static inline uint64_t atomic_##MO##_rmw##N(uint64_t a, int op, uint64_t r) {   \
         T *p = (T *)(uintptr_t)a, cur = __atomic_load_n(p, __ATOMIC_RELAXED), n = (T)r, nxt; \
-        (void)rs;                                                                          \
         do {                                                                               \
             switch (op) {                                                                  \
             case ATOMIC_OP_ADD: nxt = (T)(cur + n); break;                                 \
@@ -158,9 +157,8 @@ ATOMIC_RMWS(64, uint64_t, int64_t, uint64_t)
 #define ATOMIC_CAS(N, T, MO, SUCC, FAIL)                                                   \
     static inline uint64_t atomic_##MO##_cas##N(uint64_t a, uint64_t cmp, uint64_t val) {  \
         T *p = (T *)(uintptr_t)a, e = (T)cmp;                                              \
-        if (__atomic_compare_exchange_n(p, &e, (T)val, 0, __ATOMIC_##SUCC, __ATOMIC_##FAIL)) \
-            return (T)val;  /* ARM's CAS puts the new value (the stored data) in Rs */     \
-        return e;  /* else the old one */                                                  \
+        __atomic_compare_exchange_n(p, &e, (T)val, 0, __ATOMIC_##SUCC, __ATOMIC_##FAIL);   \
+        return e;  /* the old value: cmp when it matched, else what was there */           \
     }
 #define ATOMIC_CASS(N, T)                                                                  \
     ATOMIC_CAS(N, T, r, RELAXED, RELAXED)                                                  \

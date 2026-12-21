@@ -47,6 +47,7 @@ static void pcache_note(const VkPipelineCreationFeedback *fb) {
 #include "../linear_texture.h"
 #include "../../romfs_read.h"
 #include "../../settings.h"
+#include "../../wide512.h"
 #include "../../ui/performance.h"
 
 // ---- Recording thread (ODYSSEY_VK_RECORD_THREAD=1; dq_*): a draw's Vulkan calls - pipeline, dynamic state, descriptor
@@ -10690,17 +10691,22 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
     uint64_t h = 0;
     uint32_t ci = 0;
     if (cache_on) {
-        uint64_t k[4] = {(uint64_t)(uintptr_t)layout, (uint64_t)n, 0, 0};
-        h = hash_words(0x5e75e75e75e75e75ull, k, 16);
-        for (int i = 0; i < n; i++) {
+        // (AVX-512, wide512.h: the same words laid out in a row and hashed 64 bytes a step - hash_words' one multiply
+        // after the other per 8 bytes was 1.3% of the render thread in New Donk City. The cache is this run's only.)
+        uint64_t kw[2 + 4 * MAX_BIND], *k = kw + 2;
+        bool wide = wide512_on();
+        kw[0] = (uint64_t)(uintptr_t)layout, kw[1] = (uint64_t)n;
+        if (!wide) h = hash_words(0x5e75e75e75e75e75ull, kw, 16);
+        for (int i = 0; i < n; i++, k += wide ? 4 : 0) {
             bool img = w[i].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
                        w[i].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             k[0] = (uint64_t)w[i].dstBinding << 32 | w[i].descriptorType;
             if (img) k[1] = (uint64_t)(uintptr_t)w[i].pImageInfo->sampler, k[2] = (uint64_t)(uintptr_t)w[i].pImageInfo->imageView,
                      k[3] = w[i].pImageInfo->imageLayout;
             else k[1] = (uint64_t)(uintptr_t)w[i].pBufferInfo->buffer, k[2] = w[i].pBufferInfo->offset, k[3] = w[i].pBufferInfo->range;
-            h = hash_words(h, k, sizeof k);
+            if (!wide) h = hash_words(h, k, 4 * sizeof *k);
         }
+        if (wide) h = wide512_hash_avx512(kw, (size_t)(2 + 4 * n) * sizeof *kw, 0x5e75e75e75e75e75ull).lo;
         h |= 1;
         ci = (uint32_t)(h ^ (h >> 32)) & 8191;
         if (setc[ci].h == h && setc[ci].s == cs && setc[ci].seq == cs->seq && setc[ci].ds) return setc[ci].ds;
@@ -11495,7 +11501,7 @@ static void draw_(CmdRec *r, bool indexed) {
     // ---- pipeline
     PipeKey k;
     uint32_t akind[4] = {0};
-    bool recordable = false;
+    bool recordable = false, recipe_made = false;
     PipeRecipe recipe;
     uint64_t ph = 0;
     Pipe *pp = NULL;
@@ -11564,9 +11570,26 @@ static void draw_(CmdRec *r, bool indexed) {
     PipeKey pk = k;
     canonicalize_pipe_key(&pk);
     recordable = pipe_prewarm_enabled && pr->spv_key[0] && pr->spv_key[1];
-    if (recordable) recipe = pipe_recipe(&pk);
-    ph = recordable ? pipe_recipe_hash(&recipe) : hash_words(0xcbf29ce484222325ull, &pk, sizeof pk);
-    if (!ph) ph = 1;
+    // AVX-512 (wide512.h): the key's hash - ph, which pipe_tab and the saved first-scene keys are named by, so its
+    // value has to stay hash_words' - remembered under a 128-bit hash of the whole key made 64 bytes a step. A key
+    // seen before skips the recipe's copy and its ~90 multiplies one after the other (2.7% of the render thread in
+    // New Donk City). What ph is made from besides the key - the program's SPIR-V names and size class - is compared.
+    static struct { uint64_t lo, hi, ph, spv[2]; uint32_t huge; bool recordable; } pipe_memo[4096], *pm;
+    pm = NULL;
+    if (wide512_on()) {
+        Wide128 wh = wide512_hash_avx512(&pk, sizeof pk, recordable);
+        pm = &pipe_memo[wh.lo & 4095];
+        if (pm->ph && pm->lo == wh.lo && pm->hi == wh.hi && pm->recordable == recordable &&
+            (!recordable || (pm->spv[0] == pr->spv_key[0] && pm->spv[1] == pr->spv_key[1] && pm->huge == (uint32_t)pr->huge)))
+            ph = pm->ph;
+        else pm->lo = wh.lo, pm->hi = wh.hi, pm->ph = 0;
+    }
+    if (!ph) {
+        if (recordable) recipe = pipe_recipe(&pk), recipe_made = true;
+        ph = recordable ? pipe_recipe_hash(&recipe) : hash_words(0xcbf29ce484222325ull, &pk, sizeof pk);
+        if (!ph) ph = 1;
+        if (pm) pm->ph = ph, pm->spv[0] = pr->spv_key[0], pm->spv[1] = pr->spv_key[1], pm->huge = (uint32_t)pr->huge, pm->recordable = recordable;
+    }
     // Lock-free fast-path lookup in pipe_tab: warm_worker only inserts (never removes) keys, and publishes
     // pipe_tab[slot].pipe after key, so draw_() never has to acquire warm_lock on cache hits during background warmup.
     uint32_t pslot = pipe_slot(ph);
@@ -11667,6 +11690,11 @@ static void draw_(CmdRec *r, bool indexed) {
 have_pipe:
     if (!(pr->huge || pp->async_link ? atomic_load(&pp->state) == 1 : built(&pp->state, pr))) { stat_skipped++; return; }
     if (recordable && !pp->recorded) {
+        if (!recipe_made) {  // (its hash came from pipe_memo)
+            PipeKey rk = k;
+            canonicalize_pipe_key(&rk);
+            recipe = pipe_recipe(&rk);
+        }
         pipe_recipe_remember(&recipe);
         pp->recorded = true;
     }

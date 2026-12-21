@@ -9,6 +9,7 @@
 #include "../rt.h"
 #include "../odyssey_pose.h"
 #include "../nvn/rqueue.h"
+#include "../wide512.h"
 
 enum {
     MAX_MODELS = 512, MAX_TRACKS = 8, MAX_SAMPLES = 256, MAX_BONES = 512, MAX_SLOTS = 4,
@@ -45,6 +46,9 @@ struct OdysseyPoseFrame {
     Palette *palettes[MAX_SAMPLES];
     PalHashEnt pal_hash[PAL_HASH_SIZE];
     uint64_t pal_min, pal_max;
+    // Every palette's slots in a row, for the AVX-512 search (wide512.h): slot s of palette i at [i * MAX_SLOTS + s],
+    // its first address and the one after its last; an empty slot never matches (lo all ones, hi 0).
+    uint64_t span_lo[(MAX_SAMPLES + 1) * MAX_SLOTS], span_hi[(MAX_SAMPLES + 1) * MAX_SLOTS];
     unsigned rigid_cap, rigid_count;  // (cap: a power of two, open addressing by hash)
     Rigid *rigid;
 };
@@ -449,6 +453,13 @@ void odyssey_pose_draw(Cpu *c, float lead) {
         }
         uint16_t pi = (uint16_t)frame->count;
         frame->palettes[frame->count++] = palette;
+        for (unsigned s = 0; s < MAX_SLOTS; s++) {  // (and the next palette's as empty: the search goes 8 at a time)
+            uint64_t st = palette->addresses[s];
+            frame->span_lo[pi * MAX_SLOTS + s] = st ? st : UINT64_MAX;
+            frame->span_hi[pi * MAX_SLOTS + s] = st ? st + palette->size : 0;
+            frame->span_lo[(pi + 1) * MAX_SLOTS + s] = UINT64_MAX;
+            frame->span_hi[(pi + 1) * MAX_SLOTS + s] = 0;
+        }
         for (unsigned s = 0; s < MAX_SLOTS; s++) {
             uint64_t st = palette->addresses[s];
             if (!st) continue;
@@ -542,6 +553,17 @@ const void *odyssey_pose_render_palette(uint64_t address, uint64_t size) {
             const Palette *p = render_frame->palettes[render_frame->pal_hash[h].pi];
             if (size <= p->size) { log_hits++; return p->data; }
         }
+    }
+    // A bind that starts inside a palette, or - most of them, every vertex-stage constant block in the palettes'
+    // part of the heap - in none. AVX-512: 8 slots a step over the frame's row of them instead of a walk through
+    // every palette (4.2% of the render thread in New Donk City at 120 FPS, where each draw asks).
+    if (wide512_on() && address + size >= address) {
+        int at = wide512_range_find_avx512(render_frame->span_lo, render_frame->span_hi,
+                                           (render_frame->count * MAX_SLOTS + 7) & ~7u, address, address + size);
+        if (at < 0) return NULL;
+        const Palette *p = render_frame->palettes[at / MAX_SLOTS];
+        log_hits++;
+        return p->data + (address - p->addresses[at % MAX_SLOTS]);
     }
     for (unsigned i = 0; i < render_frame->count; i++) {
         const Palette *p = render_frame->palettes[i];

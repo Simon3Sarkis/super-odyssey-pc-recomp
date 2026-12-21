@@ -8,6 +8,8 @@ Fails (exit 1) on FMA, F16C, AVX2 vector instructions (integer AVX on ymm, broad
 permutes across lanes), AVX-512, MOVBE, RDRAND / RDSEED, ADX, and on BMI1 / BMI2 / LZCNT beyond what the
 --dispatched libraries bring. Those (libzstd.a: its *_bmi2 functions) pick the BMI2 code after their own CPUID
 check, and their functions' names are gone from the linked exe, so their counts per instruction are allowed instead.
+The runtime's own AVX-512 functions (runtime/wide512.c) are named *_avx512 and skipped: each is called only after
+wide512_on() has checked the CPU. Anything else with such an instruction - an inlined copy too - still fails.
 TZCNT is allowed: it is REP BSF, which an older CPU runs as BSF, and compilers emit it only where the two agree.
 
 Why: the game code library is compiled on the player's machine for the CPU it has (runtime/gamelib.c), and zig's
@@ -53,6 +55,8 @@ def scan(path):
         if mn in PREFIXES and len(words) > 1:
             mn = words[1]
         ins = parts[1]
+        if func.endswith('_avx512'):  # (runtime/wide512.h: reached only after wide512_on()'s CPU check)
+            continue
         if (BAD.match(mn) or BMI.match(mn) or '%zmm' in ins or re.match(r'^k(mov|and|or|xor|not|shift|test|unpck|add)', mn)
                 or (mn.startswith('vp') and '%ymm' in ins and not YMM_OK.match(mn))):
             hits[func][mn] += 1

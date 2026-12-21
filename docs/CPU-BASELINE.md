@@ -31,6 +31,10 @@ instruction the game uses (CPU features)" (runtime/diagnostics.c), with the CPU'
 `make dist` now runs it on the release exe with `--dispatched libzstd.a`, so a `-mavx2` / `-march` flag or an AVX2
 helper in the runtime stops the release instead of crashing AVX-only players. Before, only zig's runtime was checked.
 
+Since 2026-12-19 the exe has AVX-512 code of its own (runtime/wide512.c, [OPTIMIZATIONS.md](OPTIMIZATIONS.md) section 8):
+functions named `*_avx512`, compiled for it by a target attribute and called only after `wide512_on()` has checked the
+CPU and the OS. The tool skips functions with that name ending and nothing else.
+
 It also checks a game code build: `ODYSSEY_KEEP_GAMEBUILD=1` keeps `extracted/.gamebuild/*.o`; run the tool on them.
 
 ## Forcing the AVX target on a newer PC

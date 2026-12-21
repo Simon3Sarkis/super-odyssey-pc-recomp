@@ -165,6 +165,42 @@ On by default on every platform.
 - The placed guest heap (`VK_EXT_map_memory_placed`): the game's memory as Vulkan memory at its guest address removed
   ~3 ms per submission that amdgpu spent re-checking a user-pointer import.
 
+## 8. Render-thread CPU: AVX-512 paths (2026-12-19)
+
+On a CPU with AVX-512 F / BW / DQ / VL (Intel Skylake-X, Ice Lake and later with it on, AMD Zen 4 and later) three
+hot spots of the render thread take an AVX-512 path (runtime/wide512.c, `[cpu] AVX-512 paths: on` in the log;
+`ODYSSEY_AVX512=0`: the old code). Every other CPU runs exactly the code it ran before: the exe stays baseline
+x86-64, the functions are compiled for AVX-512 on their own and called only after the CPU check
+(`tools/check_cpu_baseline.py` skips functions named `*_avx512` and still fails on anything else).
+
+Where the time was (Windows sampling profiler, `ODYSSEY_SAMPLE`, New Donk City rooftop at 240 FPS, ~3,430 draws a
+frame, render thread 83% busy, the game's own thread 22%):
+
+| Spot | Render thread | AVX-512 path |
+|------|---------------|--------------|
+| `draw_`: the pipeline key's hash (`pipe_recipe_hash`, ~90 multiplies one after the other per draw) | 2.7% | The hash's value is part of saved files (first-scene keys, recipes) and stays. It is remembered under a 128-bit hash of the whole key made 64 bytes a step (`wide512_hash_avx512`, XXH3's stripe), so a key seen before skips the recipe copy and the slow hash |
+| `stage_set`: the descriptor-set cache's hash | 1.3% | The same words in a row, one wide hash (this run's cache only) |
+| `odyssey_pose_render_palette` (frame rates above 60): each vertex-stage constant block in the palettes' part of the heap that is no palette - 85% of the asks - walked every palette | 4.2% | The slots' ranges in two flat arrays per pose frame, searched 8 a step (`wide512_range_find_avx512`) |
+
+Measured (Ryzen 9 9950X3D, RTX 5090, game 1.4.1, 1280x720 window, `resolution = 1`, VSync off, 240 FPS, early hand-off on,
+the same exe with `ODYSSEY_AVX512=0` / `=1`, 2-second stats lines of the rooftop view while the camera turns): **off
+157.6 and 158.1 FPS, on 172.5 and 170.2 FPS** (37-38 lines each run, order off-on-on-off), worst frame 18-20 ms either
+way, no skipped draws. At 120 FPS, `ODYSSEY_LOG_POSE=1` counts the same binds answered from palettes (76,668 of
+529,546 in the same window of both runs) and screenshots at three frames differ between off and on no more than two
+off runs differ from each other (0.4-0.8% of pixels: the scene's own motion). `make test-wide512` checks the hash
+against a plain C version for every length to 1,500 bytes, ending at an unreadable page, and the search against a loop.
+
+Not done, and why:
+- **The game code for AVX-512** (a fifth CPU level, `-march=x86-64-v4`): it is 17% of a thread that waits 78% of the
+  time in this view, its vectors are the Switch's 128-bit ones, and a new level would make every AVX-512 player's PC
+  compile the game code again.
+- `prog_key_hash` (0.6%), the rigid-bone lookup (1.4%, a cache miss more than arithmetic), `memmove` / `memcmp` in the
+  C runtime (2.5% together, spread over many callers).
+- Not AVX-512 at all, seen in the same profile: the NVIDIA driver is 25% of the render thread (9.4% under `dq_alloc`
+  from `stage_set`), `GetWriteWatch` 3.8%, `exec_list`'s command read 2%.
+- `ODYSSEY_VK_PROF=1` itself cost 15% of the render thread here (`QueryPerformanceCounter` twice a draw stage): leave
+  it off when comparing frame rates. A long `ODYSSEY_HOST_INPUT` list costs too (parsed every frame, 2% at 600 entries).
+
 ## Tools
 
 - `tools/deck_dev.sh bench <name>`: sync, incremental build and a scripted run on the Deck (Gaming Mode with

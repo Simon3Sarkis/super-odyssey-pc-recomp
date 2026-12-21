@@ -122,7 +122,7 @@ static int curl_transfer(const char *url, const char *out, bool api, uint64_t to
     int n = 0;
     argv[n++] = "curl", argv[n++] = "-sSL", argv[n++] = "--proto", argv[n++] = "=https", argv[n++] = "--proto-redir";
     argv[n++] = "=https", argv[n++] = "--connect-timeout", argv[n++] = "15", argv[n++] = "--max-time";
-    argv[n++] = api ? "30" : limit ? "60" : "3600", argv[n++] = "-A", argv[n++] = "SuperOdysseyRecomp-Updater";  // (nothing about the player)
+    argv[n++] = api ? "30" : limit ? "600" : "3600", argv[n++] = "-A", argv[n++] = "SuperOdysseyRecomp-Updater";  // (nothing about the player)
     if (api) argv[n++] = "-H", argv[n++] = "Accept: application/vnd.github+json";
     if (limit) {
         snprintf(max_size, sizeof max_size, "%llu", (unsigned long long)limit);
@@ -370,6 +370,8 @@ static void *check_thread(void *arg) {
     if (!tag[0]) set_state(UPD_FAILED, "The release list didn't make sense.");
     else if (!newer(tag, APP_VERSION)) set_state(UPD_LATEST, NULL);
     else if (!zip[0]) set_state(UPD_FAILED, "The newest release has no " DOWNLOAD_NAME " yet.");
+    else if (!sha[0])  // (nothing to check the download against: never installed from here)
+        set_state(UPD_FAILED, "The newest release lists no checksum. Download it from the project page.");
     else set_state(UPD_AVAILABLE, NULL);
     LOG("[update] newest release %s (this is %s)%s\n", tag[0] ? tag : "?", APP_VERSION, zip[0] ? "" : ", no " DOWNLOAD_NAME);
     g_busy = 0;

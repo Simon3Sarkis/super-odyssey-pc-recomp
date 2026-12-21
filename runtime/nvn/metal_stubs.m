@@ -15,6 +15,8 @@ void renderer_guard_sweep(void) {}
 bool interp_replay_busy(void) { return false; }
 float vk_display_frame_ms(void) { return 0.0f; }  // (the overlay then uses ImGui's own frame time)
 float renderer_picture_aspect(void) { return 0.0f; }  // (option_rows then falls back to the window's aspect)
+void renderer_stereo_eye(int eye) { (void)eye; }  // (stereo 3D: Vulkan only)
+uint64_t g_comp_variant_frame;  // (odyssey_warp.c upscale_seq, a test switch: never drawn here)
 
 // The render thread's paint-map asks (rqueue.c, 0.4.8's poison checks): the Metal backend has no render thread and
 // no CPU texel readback, so each answers "nothing to do" - the game then treats the map as not yet available.

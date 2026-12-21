@@ -179,6 +179,7 @@ typedef struct {
     int motion_shake_threshold;  // tenths of a G, 0..20: smaller jolts than this are not passed on (rumble, #107)
     bool mouse_camera;   // the mouse turns the camera (the right stick; the pointer is held in the window while playing)
     bool mouse_menus;    // in the game's menus, the mouse buttons are A / B (bound or not) and an unbound wheel the D-pad (hle/input.c, #64)
+    bool game_cursor;    // the mouse pointer in the game's look (ui/game_cursor.mm); off: the system's arrow
     int mouse_sensitivity;  // percent, 25..400 (runtime/hle/input.c mouse_stick)
     int mouse_sensitivity_y; // independent vertical speed; old mouse_sensitivity files initialize both axes
     bool mouse_invert_x;

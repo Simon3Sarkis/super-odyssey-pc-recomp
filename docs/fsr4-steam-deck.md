@@ -61,8 +61,11 @@ on top of the same runtimes, so it can't add what the runtime refuses.
 
 ## Recommendation for the Deck meanwhile
 
-- Keep **FSR 2** (native, `runtime/nvn/vulkan/fsr2.c`) as the Deck's upscaler; extending it to Handheld mode is the next
-  step.
+- Use **FSR 3.1** (native since 2026-12-21, `runtime/nvn/vulkan/fsr31.c`: AMD's open GLSL shaders on our own host code).
+  Docked, Quality, 1280x720 -> 1920x1080 on the Deck: about 6.7 ms a frame, FSR 2 7.3 to 9.1 ms in the same run. Neither
+  works in Handheld mode, where the game lays its picture out differently; that is the next step.
+- `ffx-vk-linux` (MIT) runs AMD's DLL natively on Linux, but the DLL still refuses the Deck's GPU family unless it is
+  told the Deck is another GPU: not done here (see "Not recommended" above).
 - Mind the budget: the Deck is GPU-bound at its 15 W limit, so any ML upscaler costing ~3 ms a frame only pays off if a
   lower render resolution saves more than that.
 

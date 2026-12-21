@@ -19,6 +19,7 @@ podman run --rm --arch amd64 -v "$PWD:/src" -w /src "$IMG" \
 cp "$L/game/SuperOdysseyRecomp" "$A/usr/bin/SuperOdysseyRecomp"
 mkdir -p "$A/usr/bin/lang" && cp runtime/ui/lang/*.txt "$A/usr/bin/lang/"  # (the menu's translations)
 mkdir -p "$A/usr/bin/fsr2" && cp third_party/fsr2/shaders/* third_party/fsr2/LICENSE.txt "$A/usr/bin/fsr2/"  # (FSR 2)
+mkdir -p "$A/usr/bin/fsr31" && cp third_party/fsr31/shaders/* third_party/fsr31/LICENSE.txt "$A/usr/bin/fsr31/"  # (FSR 3.1)
 cp data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin "$A/usr/bin/"  # (as package.sh: the shader preparation's lists)
 # (as tools/linux/package.sh does: the AppDir's own libraries, through $ORIGIN/../lib)
 podman run --rm --arch amd64 -v "$PWD:/src" -w /src "$IMG" \

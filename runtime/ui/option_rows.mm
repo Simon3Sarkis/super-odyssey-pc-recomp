@@ -17,6 +17,7 @@
 #include "../rt.h"  // (LOG)
 #include "../settings.h"  // (reduce_motion)
 #include "i18n.h"
+#include "game_cursor.h"  // (k_cap_outline)
 #include "osk.h"
 #include "theme.h"
 #include "ui_anim.h"
@@ -82,11 +83,7 @@ void opt_native_section(const char *title) {  // (a grey bar across the column, 
 // The game's cursor cap (#130: the game's Options cursor next to PC Settings' did not look the same): its outline,
 // traced from the game's own at 1280 x 720 (53 x 28 pixels), pure red over a soft shadow; it rocks a little, as the
 // game's does. x, y: 0..1 of its box, y down.
-static const float k_cap_outline[][2] = {
-    {0.000f, 0.536f}, {0.019f, 0.464f}, {0.057f, 0.429f}, {0.151f, 0.429f}, {0.170f, 0.464f}, {0.321f, 0.214f},
-    {0.453f, 0.071f}, {0.560f, 0.020f}, {0.660f, 0.000f}, {0.755f, 0.071f}, {0.792f, 0.143f}, {0.830f, 0.571f},
-    {0.887f, 0.571f}, {0.981f, 0.643f}, {1.000f, 0.714f}, {0.887f, 0.857f}, {0.623f, 0.960f}, {0.400f, 0.964f},
-    {0.170f, 0.964f}, {0.094f, 0.929f}, {0.038f, 0.821f}, {0.019f, 0.714f}};
+// (k_cap_outline: game_cursor.mm, the mouse pointer has the cap too)
 static void game_cap(ImDrawList *dl, ImVec2 c, float h, float tilt) {
     float w = h * 53.0f / 28.0f, cs = cosf(tilt), sn = sinf(tilt);
     const int n = sizeof k_cap_outline / sizeof *k_cap_outline;

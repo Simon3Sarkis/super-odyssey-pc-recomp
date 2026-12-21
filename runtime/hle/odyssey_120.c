@@ -856,8 +856,107 @@ static void demo_draw(Cpu *c) {
     live_eye_end(&le);
 }
 
+// The game's temporary textures (1.4.1: DynamicTextureAllocator, its entries of 0x1d0 bytes at +0xa58, their number at
+// +0xa50; an entry's byte 0x191 bit 0: handed out, +0x128 its block of the allocator's 100 MB: place at +8, size at
+// +0x18). Without room an entry gets no block and the game reads it all the same: the fault at 0x20 of #358.
+// ODYSSEY_LOG_DYNTEX=1 logs the least room left and what stays handed out. Measured 2026-12-21: the whole ending keeps
+// 27.5 MB free, at 60 and 120 FPS, with the game's dynamic resolution or without; kingdom changes leave nothing behind.
+static bool guest_ok(uint64_t p, uint64_t n) { return p >= GUEST_LO && p < GUEST_HI - n; }
+// The four contexts (threads) hand out the same memory: textures for one draw from its start, those kept from one frame
+// to the next (context 3) from its end. The game gives up (a null texture: #358) when the two meet, so what counts is
+// the room between them.
+static void *dyntex_thread(void *a) {
+    (void)a;
+    extern uint64_t renderer_present_count(void);
+    typedef struct { uint64_t pool, size, desc; uint32_t off; } Tex;
+    static Tex live[256], again[256];
+    static int64_t least = INT64_MAX, recent = INT64_MAX;
+    static char recent_what[900];
+    static uint64_t recent_frame, said;
+    for (;; plat_sleep_until_ns(plat_now_ns() + 30000)) {
+        uint64_t al = *(const volatile uint64_t *)(uintptr_t)texture_allocator;
+        if (!guest_ok(al, 0x1000)) continue;
+        uint64_t kept = *(const volatile uint64_t *)(uintptr_t)(al + 0x30 + 3 * 0x288 + 8);  // (context 3's)
+        uint32_t cnt = *(const volatile uint32_t *)(uintptr_t)(al + 0xa50);
+        uint64_t e = *(const volatile uint64_t *)(uintptr_t)(al + 0xa58);
+        if (cnt > 256 || !guest_ok(e, cnt * 0x1d0ull)) continue;
+        // (read twice: a list that changed in between is left out)
+        for (int pass = 0; pass < 2; pass++)
+            for (uint32_t i = 0; i < cnt; i++) {
+                uint64_t t = e + i * 0x1d0ull;
+                uint64_t b = (*(const volatile uint8_t *)(uintptr_t)(t + 0x191) & 1) ? *(const volatile uint64_t *)(uintptr_t)(t + 0x128) : 0;
+                Tex *x = pass ? &again[i] : &live[i];
+                memset(x, 0, sizeof *x);
+                if (!guest_ok(b, 0x40)) continue;
+                uint64_t ctx = *(const volatile uint64_t *)(uintptr_t)(t + 0x150);
+                x->pool = guest_ok(ctx, 16) ? *(const volatile uint64_t *)(uintptr_t)(ctx + 8) : 0;
+                x->size = *(const volatile uint64_t *)(uintptr_t)(b + 0x18);
+                x->off = *(const volatile uint32_t *)(uintptr_t)(b + 8);
+                x->desc = *(const volatile uint64_t *)(uintptr_t)(t + 0x30);
+            }
+        if (memcmp(live, again, cnt * sizeof live[0])) continue;
+        int64_t end = 0, start = 100 << 20;
+        bool odd = false;
+        for (uint32_t i = 0; i < cnt; i++) {
+            if (!live[i].pool) continue;
+            if (live[i].size > 20 << 20) odd = true;  // (being cut from the free part just now)
+            if (live[i].pool == kept) { if (live[i].off < start) start = live[i].off; }
+            else if ((int64_t)(live[i].off + live[i].size) > end) end = (int64_t)(live[i].off + live[i].size);
+        }
+        uint64_t frame = renderer_present_count();
+        if (!odd && start - end < recent) {
+            recent = start - end, recent_frame = frame;
+            size_t n = 0;
+            for (uint32_t i = 0; i < cnt && n < sizeof recent_what - 60; i++)
+                if (live[i].pool && live[i].size >= 256 << 10)
+                    n += (size_t)snprintf(recent_what + n, sizeof recent_what - n, " %s%ux%u@%.1f+%.1f", live[i].pool == kept ? "kept " : "",
+                                          (unsigned)(live[i].desc & 0xffff), (unsigned)(live[i].desc >> 16 & 0xffff),
+                                          live[i].off / 1048576.0, live[i].size / 1048576.0);
+        }
+        if (recent != INT64_MAX && (recent < least - (64 << 10) || frame / 1200 != said)) {
+            bool low = recent < least;
+            if (low) least = recent;
+            LOG("[dyntex] frame %llu: least room %.2f MB%s%s\n", (unsigned long long)recent_frame, recent / 1048576.0,
+                low ? " (new low):" : "", low ? recent_what : "");
+            if (frame / 1200 != said) said = frame / 1200, recent = INT64_MAX;
+        }
+    }
+    return NULL;
+}
+
+// (the same variable: what stays handed out over 60 draws and more, at a draw's start)
+static void dyntex_left(void) {
+    static int on = -1;
+    if (on < 0) on = getenv("ODYSSEY_LOG_DYNTEX") != NULL && texture_allocator;
+    uint64_t al = on ? *(const uint64_t *)(uintptr_t)texture_allocator : 0;
+    if (!guest_ok(al, 0x1000)) return;
+    uint32_t n = *(const uint32_t *)(uintptr_t)(al + 0xa50);
+    uint64_t e = *(const uint64_t *)(uintptr_t)(al + 0xa58);
+    if (n > 256 || !guest_ok(e, n * 0x1d0ull)) return;
+    static struct { uint64_t block; int draws; } held[256];
+    extern uint64_t renderer_present_count(void);
+    int out = 0;
+    bool news = false;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint8_t *t = (const uint8_t *)(uintptr_t)(e + i * 0x1d0ull);
+        uint64_t b = (t[0x191] & 1) ? *(const uint64_t *)(t + 0x128) : 0;
+        out += b != 0;
+        held[i].draws = b && b == held[i].block ? held[i].draws + 1 : 0;
+        held[i].block = b;
+        if (held[i].draws != 60) continue;
+        news = true;
+        uint64_t np = *(const uint64_t *)(t + 0x160);
+        LOG("[dyntex] frame %llu entry %u HELD for 60 draws: %u x %u, format %u, name %.40s\n",
+            (unsigned long long)renderer_present_count(), i, *(const uint16_t *)(t + 0x30), *(const uint16_t *)(t + 0x32),
+            *(const uint16_t *)(t + 0x3a), guest_ok(np, 64) ? (const char *)(uintptr_t)np : "?");
+    }
+    static int most;
+    if (news || out > most) LOG("[dyntex] frame %llu: %d out at a draw's start (%s)\n", (unsigned long long)renderer_present_count(), out, extra_draw ? "extra" : "game's own");
+    if (out > most) most = out;
+}
 static void proc_draw(Cpu *c) {
     if (enabled && extra_draw) allocator_extra_draw(c);
+    dyntex_left();
     if (!extra_draw) prepared_scene_drew = false;
     // (the renderer is told which of the tick's draws this is, whatever scene draws: vulkan/exec.c renderer_extra_frame)
     if (rq_enabled()) rq_push(RQ_EXTRA_FRAME, NULL, enabled && extra_draw);
@@ -1428,6 +1527,10 @@ void odyssey_native_120_boot(void) {
         else LOG("[native-120] kingdom flight draw hook unavailable\n");
         if (original_title_draw) hle_override(title, title_draw, "Odyssey extra title screen draw graphics preparation");
         else LOG("[native-120] title screen draw hook unavailable\n");
+    }
+    if (v141 && getenv("ODYSSEY_LOG_DYNTEX")) {
+        pthread_t t;
+        if (!pthread_create(&t, NULL, dyntex_thread, NULL)) pthread_detach(t);
     }
     hle_override(draw, proc_draw, "Odyssey extra draws: the texture allocator reset (and the native draw trace)");
     // (always: the performance overlay shows Mario's position)

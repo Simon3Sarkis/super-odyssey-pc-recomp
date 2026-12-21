@@ -76,6 +76,8 @@ typedef struct {
     bool headless;  // the shader preparation's process (device.c vk_headless_init)
     bool cache_control;  // pipelineCreationCacheControl: "only if the driver has it compiled" (exec.c libs_from_cache)
     bool storage_write_without_format;
+    bool viewport_cut; // AMD's Windows driver: viewports end at the whole pixel before their edge (exec.c set_viewport)
+    bool half_floats;  // 16-bit floats and integers in shaders (fsr31.c)
     // Dynamic pipeline states (ODYSSEY_DYN_STATE=0 disables): collapse PipeKey to cut cold-boot/traversal pipelines 5-10x
     bool dyn_poly_mode;     // VK_EXT_extended_dynamic_state3: polygonMode
     bool dyn_depth_clamp;   // VK_EXT_extended_dynamic_state3: depthClampEnable (when features_depth_clamp)
@@ -182,7 +184,8 @@ typedef struct TexBackend {
     bool paint_map;         // a paint map the game reads on the CPU (exec.c paint_register_shared)
     uint64_t touched_frame, frame_cleared;
     uint32_t level_gen;
-    float sx, sy;
+    float sx, sy;          // the image's size over the game's texture's (exact: the size is whole pixels)
+    float fx, fy;          // the factor asked for (tex_factor)
     void *pending_rgba;  // host-produced pixels (video) waiting to be uploaded on the render thread
     uint32_t pending_w, pending_h, pending_stride;
     uint8_t astc_bw, astc_bh;  // ASTC without GPU support: decoded to RGBA8 on upload (runtime/nvn/astc.c)

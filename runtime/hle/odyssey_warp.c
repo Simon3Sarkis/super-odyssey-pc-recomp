@@ -269,7 +269,43 @@ static void game_fxaa(uint64_t scene) {
     if (lg && on != was) was = on, LOG("[fxaa] the game's filter %s, strength %g\n", on ? "on" : "off", *strength);
 }
 
+// ODYSSEY_TEST_UPSCALE_SEQ=<frame>,<frames each>,<method>,<method>,... (tests): from that frame on each method in turn, as
+// picked in the menu: off, dlss, fsr2, fsr3, fsr4, xess, smaa, fxaa. The log then says when the picture's HDR / grading
+// composite (exec.c glow_comp) starts or stops being drawn (#307: gone after some switches).
+static void upscale_seq(void) {
+    static const char *e;
+    static bool init;
+    if (!init) init = true, e = getenv("ODYSSEY_TEST_UPSCALE_SEQ");
+    if (!e || !*e) return;
+    extern uint64_t g_comp_variant_frame;  // (nvn/vulkan/exec.c)
+    uint64_t now = renderer_present_count();
+    static int was = -1, had = -1;
+    int has = now - g_comp_variant_frame < 6 || g_comp_variant_frame > now;
+    if (has != had) LOG("[comp] frame %llu: the composite's HDR / grading version %s\n", (unsigned long long)now, has ? "drawn" : "NOT drawn"), had = has;
+    uint64_t at = strtoull(e, NULL, 10);
+    const char *p = strchr(e, ',');
+    uint64_t each = p ? strtoull(p + 1, NULL, 10) : 0;
+    p = p ? strchr(p + 1, ',') : NULL;
+    if (!p || !each || now < at) return;
+    int k = (int)((now - at) / each);
+    for (int i = 0; i < k && p; i++) p = strchr(p + 1, ',');
+    if (!p || k == was) return;
+    was = k, p++;
+    static const struct { const char *name; int backend, aa; } M[] = {
+        {"off", -1, AA_OFF}, {"smaa", -1, AA_SMAA}, {"fxaa", -1, AA_FXAA}, {"dlss", TEMPORAL_DLSS, AA_OFF}, {"fsr2", TEMPORAL_FSR2, AA_OFF},
+        {"fsr3", TEMPORAL_FSR3, AA_OFF}, {"fsr4", TEMPORAL_FSR4, AA_OFF}, {"xess", TEMPORAL_XESS, AA_OFF}};
+    size_t n = strcspn(p, ",");
+    for (size_t i = 0; i < sizeof M / sizeof *M; i++)
+        if (strlen(M[i].name) == n && !strncmp(M[i].name, p, n)) {
+            g_settings.antialias = M[i].aa;
+            g_settings.temporal_off = M[i].backend < 0;
+            if (M[i].backend >= 0) g_settings.temporal_backend = M[i].backend;
+            LOG("[comp] frame %llu: upscaling %s\n", (unsigned long long)now, M[i].name);
+        }
+}
+
 static void stage_scene_control(Cpu *c) {
+    upscale_seq();
     atomic_fetch_add(&g_stage_ticks, 1);
     { extern void odyssey_far_anim_apply(void); odyssey_far_anim_apply(); }
     uint64_t now = renderer_present_count() + 1;

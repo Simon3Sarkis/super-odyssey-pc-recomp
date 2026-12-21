@@ -148,6 +148,11 @@ Players reported the frame rate falling after a while. On Linux and the Steam De
   ground and half-black buildings. The game's smaller render targets (halves, quarters, an 1/60 grid) didn't divide
   into whole pixels at the scaled size. Fix: snap the upscaler's input to sizes they do divide into (width a multiple
   of 16, height a multiple of 60).
+- **FSR 3.1 on Linux and the Steam Deck** (`runtime/nvn/vulkan/fsr31.c`, 2026-12-21): AMD's runtime is a Windows DLL, so
+  AMD's open GLSL passes (FidelityFX SDK 1.1.4, FSR 3.1.4, `third_party/fsr31`) run on our own host code, as FSR 2 does.
+  On Windows it stands in when the DLL is missing (`ODYSSEY_FSR31_NATIVE=1` forces it). Two traps: the GLSL half float
+  versions of the two pyramid passes are empty stubs (no exposure, HDR a third too dark: they are built in full
+  precision), and the shader names the luminance history rgba8 while AMD's image is half floats.
 - **FSR 4 on a card it isn't made for** ([#66](https://github.com/Simon3Sarkis/super-odyssey-pc-recomp/issues/66)):
   AMD's runtime offered its FSR 4 provider on a Radeon RX 6700 XT, and the picture broke whenever the game changed its
   resolution. FSR 4 is offered on the RX 9000 series only; other cards get FSR 3.1.

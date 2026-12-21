@@ -419,7 +419,30 @@ void vk_pace_frame(void) {
 
 // a pair's end counter (the 16 bytes after its start) is at least PACE_SLOW_NS after it while pace_slow,
 // and capped below 15.5 ms when the user explicitly chose a 30/40/45 FPS cap (#244) so SMO doesn't panic-drop dynres.
+uint64_t renderer_present_count(void);
 static uint64_t pace_end_counter(const uint64_t *start_entry, const uint64_t *entry, uint64_t value) {
+    {   // ODYSSEY_TEST_PACE_SLOW=<frame>-<frame>[/<n>] (tests): the game reads slow frames between those, and lowers its
+        // resolution; /<n>: n slow frames, n as they are, and so on (its resolution goes down and up)
+        static uint64_t from = ~0ull, to, period;
+        static bool init;
+        if (!init) {
+            init = true;
+            const char *e = getenv("ODYSSEY_TEST_PACE_SLOW"), *d = e ? strchr(e, '-') : NULL;
+            if (d) from = strtoull(e, NULL, 10), to = strtoull(d + 1, NULL, 10);
+            if (d && strchr(d, '/')) period = strtoull(strchr(d, '/') + 1, NULL, 10);
+        }
+        // (the pair's start is 16 bytes before its end, a third counter between them: read there, not from the last one)
+        if (from != ~0ull && renderer_present_count() >= from && renderer_present_count() < to && entry[-1] &&
+            (!period || (renderer_present_count() - from) / period % 2 == 0) &&
+            value > entry[-1] && value - entry[-1] < ns_to_gpu_ticks(100000000ull))
+            return entry[-1] + ns_to_gpu_ticks(PACE_SLOW_NS);
+        // ODYSSEY_TEST_PACE_HOLD=<us>: that frame time from <to> on (between the game's two limits its resolution stays)
+        static long hold = -1;
+        if (hold < 0) hold = getenv("ODYSSEY_TEST_PACE_HOLD") ? atol(getenv("ODYSSEY_TEST_PACE_HOLD")) : 0;
+        if (hold && from != ~0ull && renderer_present_count() >= to && entry[-1] && value > entry[-1] &&
+            value - entry[-1] < ns_to_gpu_ticks(100000000ull))
+            return entry[-1] + ns_to_gpu_ticks((uint64_t)hold * 1000);
+    }
     if (!start_entry || (const uint8_t *)entry - (const uint8_t *)start_entry != 16) return value;
     if (settings_game_hz() < 60) {
         uint64_t cap = start_entry[1] + ns_to_gpu_ticks(15500000ull);
@@ -2672,6 +2695,7 @@ static float vp_sx = 1, vp_sy = 1, vp_ox = 0, vp_oy = 0;
 static float tex_sc[2][64][2];
 static uint32_t tex_wh[2][64][2];
 static uint64_t g_glow_inputs;  // (draw_) the HDR composite's glow inputs, a bit per fragment texture: stage_set
+uint64_t g_comp_variant_frame;  // the last frame that variant was drawn in (hle/odyssey_warp.c upscale_seq, tests)
 static uint64_t g_light_inputs;  // (draw_) its inputs of scene light (the R11G11B10F ones: scene, blurred copy, glow)
 
 // The HDR composite's settings (translate.c comp_main, HDRC_BUFFER_INDEX): native HDR highlights and the scene grading.
@@ -3493,7 +3517,7 @@ static void begin_pass(void) {
             NvnTexture *t = i < st.rt.ncolor ? st.rt.color[i] : st.rt.depth;
             if (!t || !t->backend) continue;
             renderer_texture_scale(t, &asx, &asy);
-            if (asx != pass_sx || asy != pass_sy)
+            if (fabsf(asx - pass_sx) > 0.02f * pass_sx || fabsf(asy - pass_sy) > 0.02f * pass_sy)
                 LOG("[scale] pass mixes scales: %s %d %ux%u f%#x flags %#x target %u at %.3f, pass at %.3f\n",
                     i < st.rt.ncolor ? "color" : "depth", i, t->width, t->height, t->format, t->flags, t->target, asx, pass_sx), nmixed++;
         }
@@ -3832,6 +3856,17 @@ static void apply_scissor(void) {
 static void set_viewport(float x, float y, float w, float h, float zn, float zf) {
     if (w <= 0) w = 1;
     if (h == 0) h = 1;
+    // AMD's Windows driver draws nothing past the whole part of a viewport's right and bottom edge: 1600 x 0.53 =
+    // 847.99997 lost the last column of 848 (a dark line down the picture's right edge with an upscaler, spread by the
+    // blurs after it: Radeon 780M, 2026-12-21). An edge that close to a whole pixel is that pixel. (An edge moved by the
+    // upscalers' jitter: dlss_probe.c fill_cut_edges. RADV and NVIDIA draw it whole.)
+    if (g_vk.viewport_cut) {
+        float r = roundf(x + w), b = roundf(y + h), l = roundf(x), t = roundf(y);
+        if (fabsf(x - l) < 0.004f) w += x - l, x = l;
+        if (fabsf(y - t) < 0.004f) h += y - t, y = t;
+        if (fabsf(x + w - r) < 0.004f) w = r - x;
+        if (fabsf(y + h - b) < 0.004f) h = b - y;
+    }
     VkViewport vp = {x, y + h, w, -h, fminf(fmaxf(zn, 0), 1), fminf(fmaxf(zf, 0), 1)};
     if (!ss_need(SS_VP, !memcmp(&vp, &ss.vp, sizeof vp))) return;
     ss.vp = vp;
@@ -4504,9 +4539,11 @@ static void compile_program(void *arg) {
         static _Atomic unsigned n;
         if (from == -2) from = getenv("ODYSSEY_LOG_PROGRAMS") && *getenv("ODYSSEY_LOG_PROGRAMS") ? atol(getenv("ODYSSEY_LOG_PROGRAMS")) : -1;
         if (from >= 0 && vk_frame_counter() >= (uint64_t)from && atomic_fetch_add(&n, 1) < 3000)
-            LOG("[prog] set up vs %llx fs %llx%s%s%s, frame %llu\n", (unsigned long long)p->code[0], (unsigned long long)p->code[1],
-                p->ahead ? " ahead" : "", atomic_load(&p->urgent) ? " urgent" : "", p->from_tcache ? " saved" : " new",
-                (unsigned long long)vk_frame_counter());
+            LOG("[prog] set up vs %llx fs %llx%s%s%s, frame %llu (hud %d comp %d chain %d soft %d rt %d%d mask %x)\n",
+                (unsigned long long)p->code[0], (unsigned long long)p->code[1], p->ahead ? " ahead" : "",
+                atomic_load(&p->urgent) ? " urgent" : "", p->from_tcache ? " saved" : " new", (unsigned long long)vk_frame_counter(),
+                p->fkey.hud_filter, p->fkey.glow_comp, p->fkey.glow_chain, p->fkey.soft_shadow, p->fkey.rt_kind[0], p->fkey.rt_kind[1],
+                (unsigned)p->fkey.vs_out_mask);
     }
     if (!lazy && (!p->vs || !p->fs)) { prog_failed(p); return; }
     if (p->huge) {
@@ -5165,6 +5202,14 @@ static void build_census(const Prog *p, int kind, uint64_t t0) {
     for (int i = 0; i < 8; i++) variant |= p->fkey.rt_kind[i] != 0;
     int cause = !known ? 0 : variant ? 1 : 2;
     atomic_fetch_add(&census_n[kind][cause], 1);
+    static int each = -1;  // ODYSSEY_LOG_CENSUS=1: each one translated or compiled, by its hash in known_programs.txt
+    if (each < 0) each = getenv("ODYSSEY_LOG_CENSUS") != NULL;
+    if (each && kind < 2)
+        LOG("[census] frame %llu %s %016llx vs %llx fs %llx %s, %.1f ms (hud %d comp %d chain %d soft %d)\n",
+            (unsigned long long)renderer_present_count(), kind ? "compiled" : "translated",
+            (unsigned long long)prog_code_hash(p->code[0], p->cmax[0], p->code[1], p->cmax[1]), (unsigned long long)p->code[0],
+            (unsigned long long)p->code[1], cause == 0 ? "not prepared" : cause == 1 ? "output version" : "other",
+            (plat_now_ns() - t0) / 1e6, p->fkey.hud_filter, p->fkey.glow_comp, p->fkey.glow_chain, p->fkey.soft_shadow);
     atomic_fetch_add(&census_us[kind][cause], (plat_now_ns() - t0) / 1000);
     static _Atomic uint32_t total;
     if (atomic_fetch_add(&total, 1) % 100 == 99) vk_census_report();
@@ -6764,7 +6809,8 @@ static void pc_variants(const PcProg *pp) {
     }
 }
 // ODYSSEY_PREP_LIST_VARIANTS=1 (a developer's run, to complete data/shader-variants.bin): every program of the game whose
-// fragment shader has a shadow-map texture gets its Shadow edges Soft record (cache/shader-variants.bin) - the game asks
+// fragment shader has a shadow-map texture gets its Shadow edges Soft record (cache/shader-variants.bin), and every
+// program of the composites' archives its HDR composite record - the game asks
 // for exactly those (exec.c draw_) - and the files of the programs the list has are logged, for the variants that depend
 // on how a program is drawn (HUD quality, bloom).
 static void pc_list_variants(const PcProg *pp, const ShaderKey *vkey, const ShaderKey *fkey, const ShaderInfo *fi) {
@@ -6781,11 +6827,20 @@ static void pc_list_variants(const PcProg *pp, const ShaderKey *vkey, const Shad
         if (pc_vars[i].vh == r.vh && pc_vars[i].fh == r.fh)
             LOG("[variants] listed: %s%s%s%s in %s\n", pc_vars[i].fkey.hud_filter ? "hud " : "", pc_vars[i].fkey.glow_chain ? "chain " : "",
                 pc_vars[i].fkey.glow_comp ? "comp " : "", pc_vars[i].fkey.soft_shadow ? "soft " : "", file);
+    r.vkey = *vkey, r.fkey = *fkey;
+    r.fkey.vs_out_mask = 0;
+    // The HDR composite's version (glow_comp, the default settings' own: Bloom quality High): the programs of the two
+    // archives that hold every composite, those ever drawn (known_programs.txt; ~5,000 others never are). Collected by
+    // playing, 22 of the 33 a tour of all kingdoms used were missing (2026-12-21): the last shaders built during play.
+    if (pp->known && (strstr(file, "alHdrCompose") || strstr(file, "alTemporalShader"))) {
+        VariantRec comp = r;
+        comp.vkey.glow_comp = comp.fkey.glow_comp = 1;
+        variant_append(&comp);
+        LOG("[variants] composite program in %s\n", file);
+    }
     bool shadow = false;
     for (int i = 0; i < fi->ntex && !shadow; i++) shadow = fi->tex[i].shadow;
     if (!shadow) return;
-    r.vkey = *vkey, r.fkey = *fkey;
-    r.fkey.vs_out_mask = 0;
     r.fkey.soft_shadow = 1;
     variant_append(&r);
     LOG("[variants] shadow-map program in %s\n", file);
@@ -11288,6 +11343,35 @@ static bool repeat_draw(Prog *pr, CmdRec *r, bool indexed) {
     return false;
 }
 
+// The HDR composite's inputs by size (all R11G11B10F, NVN 0x3f): the sharp scene is the largest, the blurred copy mixed in
+// while the camera turns a half of it, the glow a quarter. Against the scene, not the picture: with the game's dynamic
+// resolution the scene is smaller than the picture (800x450 into 1600x900, its glow 200x112 - rounded), and HDR, the
+// grading, Bloom quality and Motion blur off stopped working whenever the game lowered it (#307).
+typedef struct { uint64_t glow, light; int blurred, sharp; } CompInputs;
+static bool comp_inputs(const Prog *pr, const NvnTexture *picture, CompInputs *in) {
+    *in = (CompInputs){.blurred = -1, .sharp = -1};
+    const NvnTexture *tex[64] = {0}, *scene = NULL;
+    for (int i = 0; i < pr->fi->ntex && i < 64; i++) {
+        const NvnTexture *t = shader_texture_object(1, &pr->fi->tex[i]);
+        if (!t || t->format != 0x3f || pr->fi->tex[i].type != TEXTYPE_2D) continue;
+        tex[i] = t, in->light |= 1ull << i;
+        if (!scene || t->width > scene->width) scene = t, in->sharp = i;
+    }
+    // (the scene: the picture's shape, at most its size, at least a quarter of it)
+    if (!scene || scene->width > picture->width || scene->width * 4 <= picture->width ||
+        fabsf((float)scene->width / scene->height - (float)picture->width / picture->height) > 0.03f) {
+        in->sharp = -1;
+        return false;
+    }
+    for (int i = 0; i < 64; i++) {
+        if (!tex[i]) continue;
+        int w = (int)tex[i]->width, h = (int)tex[i]->height, sw = (int)scene->width, sh = (int)scene->height;
+        if (abs(w * 4 - sw) < 4 && abs(h * 4 - sh) < 4) in->glow |= 1ull << i;
+        else if (abs(w * 2 - sw) < 2 && abs(h * 2 - sh) < 2) in->blurred = i;
+    }
+    return true;
+}
+
 static void draw_(CmdRec *r, bool indexed) {
     if (prof) prof_tp_ = SDL_GetTicksNS();
     g_draw_relaxed = false;
@@ -11346,8 +11430,14 @@ static void draw_(CmdRec *r, bool indexed) {
         // recognised below by its inputs, once its program is known. ODYSSEY_GLOW_COMPOSITE1=0: not (tests).
         static int one_on = -1;
         if (one_on < 0) { const char *e = getenv("ODYSSEY_GLOW_COMPOSITE1"); one_on = !e || atoi(e) != 0; }
-        comp_one = comp_on && one_on && !fkey.glow_comp && st.rt.ncolor == 1 && st.rt.color[0] &&
-                   st.rt.color[0]->format == 0x3d && g_draw_fullscreen && comp_variant_wanted();
+        // In handheld mode it covers a corner of the picture (640x720 of 800x900; 320x360 when the game lowers its
+        // resolution), not all of it: those settings did nothing there with any of these on.
+        const NvnTexture *pic = st.rt.ncolor == 1 ? st.rt.color[0] : NULL;
+        const float *pv = st.viewport[0];
+        bool corner = pic && r->x[2] <= 6 && pv[2] >= pic->width * 0.3f &&
+                      fabsf(pv[2] / pic->width - pv[3] / pic->height) < 0.01f;
+        comp_one = comp_on && one_on && !fkey.glow_comp && pic && pic->format == 0x3d && (g_draw_fullscreen || corner) &&
+                   comp_variant_wanted();
     }
     bool want_soft = false;  // (picked below, once the program's own shadow textures are known)
     {   // Shadow edges Soft (settings shadow_soft; ODYSSEY_SOFT_SHADOW=0/1 overrides, tests): the variant whose shadow-map
@@ -11392,16 +11482,9 @@ static void draw_(CmdRec *r, bool indexed) {
     }
     Prog *pr = get_program(st.program, &vkey, &fkey);
     if (comp_one && pr && pr->fi) {
-        // (the one-target composite: an R11G11B10F scene input of the picture's own size and a glow of a quarter of it)
-        uint32_t w = st.rt.color[0]->width, h = st.rt.color[0]->height;
-        bool sharp = false, glow = false;
-        for (int i = 0; i < pr->fi->ntex && i < 64; i++) {
-            NvnTexture *t = shader_texture_object(1, &pr->fi->tex[i]);
-            if (!t || t->format != 0x3f || pr->fi->tex[i].type != TEXTYPE_2D) continue;
-            sharp |= t->width == w && t->height == h;
-            glow |= t->width * 4 == w && t->height * 4 == h;
-        }
-        if (sharp && glow) {
+        // (the one-target composite: an R11G11B10F scene input and a glow of a quarter of it)
+        CompInputs in;
+        if (comp_inputs(pr, st.rt.color[0], &in) && in.sharp >= 0 && in.glow) {
             vkey.glow_comp = fkey.glow_comp = 1;
             Prog *pc = get_program(st.program, &vkey, &fkey);
             if (pc) pr = pc;
@@ -12045,20 +12128,13 @@ have_pipe:
         tex_sc[1][i][0] = sc[0]; tex_sc[1][i][1] = sc[1]; tex_wh[1][i][0] = wh[0]; tex_wh[1][i][1] = wh[1];
     }
     g_glow_inputs = g_light_inputs = 0;
+    if (pr->fkey.glow_comp) g_comp_variant_frame = renderer_present_count();
     if (pr->fkey.glow_comp && st.rt.color[0]) {
-        // The composite's inputs by their size against the picture's (all R11G11B10F, NVN 0x3f): a quarter is the glow
-        // (Bloom quality steers it: stage_set), a half the blurred copy it mixes in while the camera turns, the
-        // picture's own size the sharp scene. Motion blur off: the sharp scene in the blurred copy's place (#123).
-        uint32_t w = st.rt.color[0]->width, h = st.rt.color[0]->height;
-        int blurred = -1, sharp = -1;
-        for (int i = 0; i < pr->fi->ntex && i < 64; i++) {
-            NvnTexture *t = shader_texture_object(1, &pr->fi->tex[i]);
-            if (!t || t->format != 0x3f || pr->fi->tex[i].type != TEXTYPE_2D) continue;
-            g_light_inputs |= 1ull << i;
-            if (t->width * 4 == w && t->height * 4 == h) g_glow_inputs |= 1ull << i;
-            else if (t->width * 2 == w && t->height * 2 == h) blurred = i;
-            else if (t->width == w && t->height == h) sharp = i;
-        }
+        // (Bloom quality steers the glow: stage_set; Motion blur off: the sharp scene in the blurred copy's place, #123)
+        CompInputs in;
+        comp_inputs(pr, st.rt.color[0], &in);
+        g_glow_inputs = in.glow, g_light_inputs = in.light;
+        int blurred = in.blurred, sharp = in.sharp;
         if (!g_settings.motion_blur && blurred >= 0 && sharp >= 0) {
             fii[blurred] = fii[sharp];
             tex_sc[1][blurred][0] = tex_sc[1][sharp][0], tex_sc[1][blurred][1] = tex_sc[1][sharp][1];
@@ -14468,7 +14544,7 @@ static void paint_ask_poll(uint64_t seq) {
 }
 static void exec_list(uint64_t handle, int depth) {
     extern uint64_t rq_ask_waiting(void);
-    uint64_t p = (uint64_t)(uintptr_t)cmd_list(handle);  // (records live in host memory: runtime/nvn/cmdbuf.c)
+    uint64_t p = (uint64_t)(uintptr_t)cmd_list_quick(handle);  // (records live in host memory: runtime/nvn/cmdbuf.c)
     if (!p) return;
     for (int guard = 0; guard < 10000000; guard++) {
         CmdRec *r = (CmdRec *)(uintptr_t)p;
@@ -14496,6 +14572,7 @@ static void exec_list(uint64_t handle, int depth) {
             if (logcalls < 0) logcalls = getenv("ODYSSEY_DEBUG_CMDS") != NULL;
             for (uint64_t i = 0; i < r->x[0] && depth < 8; i++) {
                 if (g_debug_frame && logcalls) LOG("[cmd] call list %llx (depth %d)\n", (unsigned long long)h[i], depth + 1);
+                cmd_list_prefetch(h, i, r->x[0]);
                 exec_list(h[i], depth + 1);
                 if (g_debug_frame && logcalls) LOG("[cmd] return from %llx\n", (unsigned long long)h[i]);
             }
@@ -14762,14 +14839,21 @@ static void exec_list(uint64_t handle, int depth) {
 // whose draws wait for every new program (sync_shaders), wait for the slowest instead of the sum of them, and in play a
 // new program's build starts before the draws of the frame get to it. Each program object once (NvnProgram.backend,
 // cleared when the game sets its shaders again); the keys as a draw would most likely use them.
+// (A list it has been through is left out until it is recorded again: cmd_list_checked. Not one that calls or
+// jumps to others - those may have changed.)
 static void prefetch_programs(uint64_t handle, int depth) {
-    uint64_t p = (uint64_t)(uintptr_t)cmd_list(handle);
+    if (cmd_list_checked(handle)) return;
+    bool leaf = true;
+    uint64_t p = (uint64_t)(uintptr_t)cmd_list_quick(handle);
     for (int guard = 0; p && guard < 10000000; guard++) {
         CmdRec *r = (CmdRec *)(uintptr_t)p;
         switch (r->op) {
-        case CMD_END: return;
-        case CMD_JUMP: p = r->x[0]; continue;
+        case CMD_END:
+            if (leaf) cmd_list_set_checked(handle);
+            return;
+        case CMD_JUMP: leaf = false; p = r->x[0]; continue;
         case CMD_CALL: {
+            leaf = false;
             const uint64_t *h = (const uint64_t *)(void *)r->extra;
             for (uint64_t i = 0; i < r->x[0] && depth < 8; i++) prefetch_programs(h[i], depth + 1);
             break;

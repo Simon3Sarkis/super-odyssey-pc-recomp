@@ -2,7 +2,7 @@
 # The vendors' upscaler runtimes the Windows release ships next to the exe (each loaded only when chosen in the menu),
 # fetched from the vendors' own repositories at pinned revisions into build/upscalers/, each checked against its
 # sha256 and its Authenticode signature (the vendor's), with the licence it comes under:
-# - NVIDIA DLSS 310.9.1: nvngx_dlss.dll - github.com/NVIDIA/DLSS (NVIDIA RTX SDKs licence)
+# - NVIDIA DLSS 310.9.16: nvngx_dlss.dll - github.com/NVIDIA/DLSS (NVIDIA RTX SDKs licence)
 # - AMD FidelityFX SDK 2.4.0 (FSR 3.1 / FSR 4, FSR frame generation): amd_fidelityfx_loader_vk.dll,
 #   amd_fidelityfx_upscaler_vk.dll, amd_fidelityfx_framegeneration_vk.dll -
 #   github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 O=build/upscalers
 mkdir -p "$O"
 
-DLSS=https://github.com/NVIDIA/DLSS/raw/v310.9.1
+DLSS=https://github.com/NVIDIA/DLSS/raw/v310.9.16
 AMD=https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin
 XESS=https://raw.githubusercontent.com/intel/xess/de0fb9c1c510661c571164e1418ceca8101dab69
 
@@ -31,7 +31,7 @@ get() {  # url sha256 file signer-pattern (empty: a text file, no signature)
     fi
 }
 
-get "$DLSS/lib/Windows_x86_64/rel/nvngx_dlss.dll" 3975567b8943c53acce397f2b72380092f84f162d00b0d2c7d08a1025c563983 \
+get "$DLSS/lib/Windows_x86_64/rel/nvngx_dlss.dll" d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e \
     nvngx_dlss.dll "NVIDIA Corporation"
 get "$DLSS/LICENSE.txt" "$(fetch_sha256 third_party/dlss/LICENSE.txt)" NVIDIA-RTX-SDK-LICENSE.txt ""
 get "$AMD/amd_fidelityfx_loader_vk.dll" 38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9 \

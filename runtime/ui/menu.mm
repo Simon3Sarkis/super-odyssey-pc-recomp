@@ -33,6 +33,7 @@ extern "C" const char *dualsense_haptics_status(void); // (hle/dualsense_haptics
 #include "theme.h"
 #include "ui_anim.h"
 #include "i18n.h"
+#include "game_cursor.h"  // (k_cap_outline)
 #ifdef __APPLE__
 #include "imgui_impl_metal.h"
 #else
@@ -428,6 +429,7 @@ static void sync_mouse_cursor(bool ui_active) {
             draw_cursor, show, ui_active, mouse_window ? SDL_GetWindowRelativeMouseMode(mouse_window) : -1);
         last = state;
     }
+    if (show && mouse_window) game_cursor_sync(mouse_window);  // (the game's look, or the system's arrow)
     if (show == SDL_CursorVisible()) return;
     if (show) SDL_ShowCursor();
     else SDL_HideCursor();
@@ -1074,6 +1076,7 @@ extern "C" double vk_temporal_scale(void);
 extern "C" void vk_temporal_render_size(double vw, double vh, double scale, double *rw, double *rh);
 extern "C" bool vk_temporal_active_info(uint32_t *in_w, uint32_t *in_h, uint32_t *out_w, uint32_t *out_h);
 extern "C" bool vk_fsr2_available(void);    // runtime/nvn/vulkan/fsr2.c
+extern "C" bool vk_fsr31_any(void);         // runtime/nvn/vulkan/dlss_probe.c (AMD's runtime or our own code)
 #endif
 #ifdef _WIN32
 extern "C" bool vk_fsr3_available(void);
@@ -1689,7 +1692,7 @@ static void tab_graphics(void) {
                                       "screen's for a sharper picture (supersampling)."), at);
         if (g_settings.res_mode == RES_DYNAMIC && n >= 0 && (size_t)n < sizeof d)
             snprintf(d + n, sizeof d - n, tr_fmt(" Dynamic: %.0f%% of the display right now."), output_scale_dynamic_factor() * 100);
-#ifndef __APPLE__  // (temporal upscaling: Windows, and FSR 2 on Linux)
+#ifndef __APPLE__  // (temporal upscaling: Windows, and FSR 2 / 3.1 on Linux)
         if (vk_temporal_enabled()) {
             snprintf(d, sizeof d, "%s\n\n%s", tr("Your screen's resolution lets the temporal upscaler choose its usual input size. A fixed resolution overrides that "
                      "size. At or above the display resolution, upscaling is bypassed. Native AA/DLAA applies at equal sizes."), at);
@@ -1753,7 +1756,7 @@ static void tab_graphics(void) {
         // too (it was a row of its own under Internal resolution); the temporal ones follow in TEMPORAL_* order.
         // Those this PC can't run are skipped and named (opt_choice_avail).
         static const char *methods[] = {"Off", "AMD FSR 1", "NVIDIA DLSS", "AMD FSR 3.1", "AMD FSR 4 (Beta)", "Intel XeSS (Beta)", "AMD FSR 2"};
-        bool avail[] = {true, true, vk_dlss_available(), vk_fsr3_available(), vk_fsr4_available(), vk_xess_available(), vk_fsr2_available()};
+        bool avail[] = {true, true, vk_dlss_available(), vk_fsr31_any(), vk_fsr4_available(), vk_xess_available(), vk_fsr2_available()};
         int m = !g_settings.temporal_off ? g_settings.temporal_backend + 2 : g_settings.upscaler == UPSCALE_FSR1 ? 1 : 0;
         opt_next_dropdown();
         mem_note_pixels("Graphics memory for a temporal upscaler (DLSS, FSR, XeSS):", 40, true);
@@ -1828,7 +1831,7 @@ static void tab_graphics(void) {
         const char *status = *settings_temporal_mode() == DLSS_OFF ? "Off" : backend == TEMPORAL_FSR2 ?
             (vk_fsr2_available() ? "FSR 2" : "Regular rendering") : backend == TEMPORAL_XESS ?
             (vk_xess_available() ? "XeSS" : "Regular rendering") : backend == TEMPORAL_FSR4 && vk_fsr4_available() ? "FSR 4 ML" :
-            vk_fsr3_available() ? (backend == TEMPORAL_FSR4 ? "FSR 3.1 fallback" : "FSR 3.1") : "Regular rendering";
+            vk_fsr31_any() ? (backend == TEMPORAL_FSR4 ? "FSR 3.1 fallback" : "FSR 3.1") : "Regular rendering";
         temporal_live_status_row(status);
     } else {
         static const char *modes[] = {"Off", "DLAA", "Quality", "Balanced", "Performance"};
@@ -1860,39 +1863,43 @@ static void tab_graphics(void) {
             g_settings.fsr1_sharpness = (int)amount;
     }
 #elif !defined(__APPLE__)
-    // Linux / Steam Deck: AMD FSR 2, run by our own code (runtime/nvn/vulkan/fsr2.c) - the vendors' other runtimes are
-    // Windows DLLs. It shares FSR 3.1's mode and sharpness settings.
+    // Linux / Steam Deck: AMD FSR 2 and 3.1, run by our own code (runtime/nvn/vulkan/fsr2.c, fsr31.c) - the vendors'
+    // runtimes are Windows DLLs. They share one mode and sharpness.
     opt_section("Upscaling");
-    {   // Off, AMD FSR 1 (spatial: settings upscaler), AMD FSR 2 (temporal)
-        static const char *methods[] = {"Off", "AMD FSR 1", "AMD FSR 2"};
-        bool avail[] = {true, true, vk_fsr2_available()};
-        int m = !g_settings.temporal_off && g_settings.temporal_backend == TEMPORAL_FSR2 ? 2 : g_settings.upscaler == UPSCALE_FSR1 ? 1 : 0;
+    int backend = g_settings.temporal_backend == TEMPORAL_FSR2 ? TEMPORAL_FSR2 : TEMPORAL_FSR3;  // (FSR 4 from Windows' settings: 3.1)
+    bool temporal = !g_settings.temporal_off && g_settings.temporal_backend != TEMPORAL_DLSS && g_settings.temporal_backend != TEMPORAL_XESS;
+    {   // Off, AMD FSR 1 (spatial: settings upscaler), AMD FSR 2, AMD FSR 3.1 (temporal)
+        static const char *methods[] = {"Off", "AMD FSR 1", "AMD FSR 2", "AMD FSR 3.1"};
+        bool avail[] = {true, true, vk_fsr2_available(), vk_fsr31_any()};
+        int m = temporal ? (backend == TEMPORAL_FSR2 ? 2 : 3) : g_settings.upscaler == UPSCALE_FSR1 ? 1 : 0;
         opt_next_dropdown();
-        if (opt_choice_avail("Upscale method", &m, methods, 3, 0,
+        if (opt_choice_avail("Upscale method", &m, methods, 4, 0,
                              "How the picture is upscaled to the window. Off: the game renders plainly at the internal "
                              "resolution and is scaled with plain bilinear filtering. AMD FSR 1: edge-aware upscaling and "
-                             "sharpening of each frame - set Internal resolution below your screen's (75% for example). AMD FSR 2: "
-                             "temporal upscaling and anti-aliasing - the game renders fewer pixels and FSR 2 rebuilds the picture "
-                             "at the display resolution from several frames, sharper than a plain upscale. Changes during play.",
+                             "sharpening of each frame - set Internal resolution below your screen's (75% for example). AMD FSR 2 "
+                             "and 3.1: temporal upscaling and anti-aliasing - the game renders fewer pixels and FSR rebuilds the "
+                             "picture at the display resolution from several frames, sharper than a plain upscale. FSR 3.1 is the "
+                             "newer one: steadier, with less ghosting. Changes during play.",
                              avail)) {
-            g_settings.temporal_off = m != 2;
+            g_settings.temporal_off = m < 2, temporal = m >= 2;
             g_settings.upscaler = m == 1 ? UPSCALE_FSR1 : UPSCALE_BILINEAR;
-            if (m == 2) {
-                g_settings.temporal_backend = TEMPORAL_FSR2;
+            if (m >= 2) {
+                g_settings.temporal_backend = backend = m == 2 ? TEMPORAL_FSR2 : TEMPORAL_FSR3;
                 if (g_settings.fsr3_mode == DLSS_OFF) g_settings.fsr3_mode = DLSS_QUALITY;
                 if (g_settings.res_mode == RES_Q75 || g_settings.res_mode == RES_Q50 || g_settings.res_mode == RES_Q25)
                     g_settings.res_mode = RES_DISPLAY;
             }
         }
     }
-    if (!g_settings.temporal_off && g_settings.temporal_backend == TEMPORAL_FSR2) {
+    if (temporal) {
         static const char *modes[] = {"Off", "Native AA", "Quality", "Balanced", "Performance"};
+        bool two = backend == TEMPORAL_FSR2;
         opt_next_dropdown();
-        opt_choice("FSR 2 mode", &g_settings.fsr3_mode, modes, DLSS_MODE_COUNT, DLSS_QUALITY,
+        opt_choice(two ? "FSR 2 mode" : "FSR 3.1 mode", &g_settings.fsr3_mode, modes, DLSS_MODE_COUNT, DLSS_QUALITY,
                    "Native AA (100%), Quality (66.7% / 1.5x), Balanced (58.8% / 1.7x) and Performance (50% / 2x) per "
                    "axis. Changes during play.");
         temporal_fixed_res_note();
-        temporal_live_status_row(vk_fsr2_available() ? "FSR 2" : "Regular rendering");
+        temporal_live_status_row(two ? (vk_fsr2_available() ? "FSR 2" : "Regular rendering") : vk_fsr31_any() ? "FSR 3.1" : "Regular rendering");
         float strength = (float)g_settings.fsr3_sharpness;
         if (opt_slider("FSR sharpness", &strength, 0, 100, 10, 20, "%g%%", "Reconstruction sharpening (RCAS). 0% bypasses it."))
             g_settings.fsr3_sharpness = (int)strength;
@@ -2624,7 +2631,8 @@ static void tab_mods(float scale) {
     opt_toggle("Extended memory", &g_settings.extended_memory, false,
                "For HD texture packs. On: the game gets up to 8 GB of memory instead of the Switch's 3.25 GB (6 GB on a PC "
                "with less than 12 GB of RAM), and its models and textures get most of it - with or without the pack's own "
-               "memory patch. Without it, a big pack stops the game with a memory error. Off (the default): as on the "
+               "memory patch. Without it, a big pack stops the game with a memory error. On Linux it can lower the frame "
+               "rate a lot in busy places, so turn it on only for a pack that needs it. Off (the default): as on the "
                "Switch. Applies at the next start.");
 #endif
     online_section();
@@ -3310,6 +3318,9 @@ static void tab_about(void) {
                "confirms (A), right click, Esc or the mouse's Back button goes back (B), the wheel moves up and down (on "
                "the map it zooms). These are the same whatever the buttons are bound to for play. On the map, click a "
                "place to travel there, or hold the left button and drag to move the map. Not while you play.");
+    opt_toggle("Game-style mouse pointer", &g_settings.game_cursor, true,
+               "The mouse pointer in the game's look: red with a white edge, and the menus' cap beside it. Off: the "
+               "system's own arrow.");
     {   // (Auto shows as the icons in use now: the keyboard's after keyboard / mouse use, else the controller's kind)
         static const int vals[] = {PROMPTS_CONTROLLER, PROMPTS_KEYBOARD, PROMPTS_SWITCH, PROMPTS_XBOX, PROMPTS_PLAYSTATION};
         static const char *const names[] = {"Connected controller", "Keyboard and mouse", "Switch", "Xbox", "PlayStation"};
@@ -4080,7 +4091,7 @@ static void draw_performance(void) {
         const char *up = g_settings.res_mode == RES_MATCH || g_settings.res_mode == RES_DISPLAY ? "Native"
                        : g_settings.upscaler == UPSCALE_FSR1 ? "FSR 1" : "Bilinear";
         const char *aa = g_settings.antialias == AA_SMAA ? "SMAA" : g_settings.antialias == AA_FXAA ? "FXAA" : "Off";
-#ifndef __APPLE__  // (temporal upscaling: Windows, and FSR 2 on Linux)
+#ifndef __APPLE__  // (temporal upscaling: Windows, and FSR 2 / 3.1 on Linux)
         char name[48];
         if (vk_temporal_enabled()) {
             static const char *const modes[DLSS_MODE_COUNT] = {"", "Native AA", "Quality", "Balanced", "Performance"};
@@ -4352,7 +4363,8 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     ImGuiIO &io = ImGui::GetIO();
     io.DisplaySize = ImVec2((float)tw, (float)th);
     io.DisplayFramebufferScale = ImVec2(1, 1);
-    io.MouseDrawCursor = open && !setup && g_draw_mouse_cursor.load();
+    bool own_pointer = open && !setup && g_draw_mouse_cursor.load();
+    io.MouseDrawCursor = own_pointer && !g_settings.game_cursor;
     static double last;
     double now = SDL_GetTicksNS() / 1e9;
     io.DeltaTime = last > 0 && now > last ? (float)(now - last) : 1.0f / 60;
@@ -4619,6 +4631,8 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
             }
         }
     }
+    if (own_pointer && g_settings.game_cursor && ImGui::IsMousePosValid())
+        game_cursor_draw(ImGui::GetForegroundDrawList(), io.MousePos, game_cursor_height((float)th), io.MouseDown[0] || io.MouseDown[1]);
     ImGui::Render();
     g_text_busy = open && ui_text_busy();
 #ifdef __APPLE__

@@ -820,6 +820,7 @@ dist:
 	mkdir -p "$(DIST)/lang" && cp runtime/ui/lang/*.txt "$(DIST)/lang/"  # (the menu's translations: runtime/ui/i18n.mm)
 	mkdir -p "$(DIST)/data/mods/smoo-plus" && cp data/mods/smoo-plus/*.json "$(DIST)/data/mods/smoo-plus/"  # (the code mods' manifests: runtime/codemod.c codemod_manifest_path)
 	mkdir -p "$(DIST)/fsr2" && cp third_party/fsr2/shaders/* third_party/fsr2/LICENSE.txt "$(DIST)/fsr2/"  # (FSR 2: runtime/nvn/vulkan/fsr2.c)
+	mkdir -p "$(DIST)/fsr31" && cp third_party/fsr31/shaders/* third_party/fsr31/LICENSE.txt "$(DIST)/fsr31/"  # (FSR 3.1: runtime/nvn/vulkan/fsr31.c)
 	cp build/upscalers/*.dll "$(DIST)/"  # (loaded only when chosen in the menu)
 	tools/dist_licenses.sh "$(DIST)"  # (every shipped component's licence and source: licenses/README.txt)
 	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/SuperOdysseyRecomp.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | \

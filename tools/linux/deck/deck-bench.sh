@@ -19,8 +19,8 @@ if [ -n "${SHOTS:-}" ]; then
     h=""; for f in ${SHOTS//,/ }; do h="$h${h:+,}$f:shot:shot_$f"; done
     export ODYSSEY_HOST_INPUT="$h"
 fi
-# GAME_ENV=A=1,B=2: any other game settings (comma-separated)
-[ -n "${GAME_ENV:-}" ] && export ${GAME_ENV//,/ }
+# GAME_ENV=A=1,B=2: any other game settings (comma-separated; a % inside a value stands for a comma)
+for kv in ${GAME_ENV//,/ }; do export "${kv//%/,}"; done
 # (a setting left empty above is dropped: the game may read "" as 0 / off instead of its default - early fences were
 # off in every bench before 2026-11-15 unless EARLY=1 was given)
 for v in $(env | grep -o '^ODYSSEY_[A-Z0-9_]*=$' | tr -d =); do unset "$v"; done

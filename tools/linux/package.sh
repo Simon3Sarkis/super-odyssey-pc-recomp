@@ -45,6 +45,7 @@ cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_progr
 mkdir -p "$U/lang" && cp runtime/ui/lang/*.txt "$U/lang/"  # (the menu's translations: runtime/ui/i18n.mm)
 mkdir -p "$U/data/mods/smoo-plus" && cp data/mods/smoo-plus/*.json "$U/data/mods/smoo-plus/"  # (the code mods' manifests: runtime/codemod.c codemod_manifest_path, next to the app)
 mkdir -p "$U/fsr2" && cp third_party/fsr2/shaders/* third_party/fsr2/LICENSE.txt "$U/fsr2/"  # (FSR 2: runtime/nvn/vulkan/fsr2.c)
+mkdir -p "$U/fsr31" && cp third_party/fsr31/shaders/* third_party/fsr31/LICENSE.txt "$U/fsr31/"  # (FSR 3.1: runtime/nvn/vulkan/fsr31.c)
 [ -d "$L/helper/odysseygen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
 cp -R "$L/helper/odysseygen" build/zig "$U/"
 mkdir "$U/gamelib-src"

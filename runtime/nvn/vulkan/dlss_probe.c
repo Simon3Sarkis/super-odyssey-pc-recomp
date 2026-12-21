@@ -59,15 +59,24 @@ static int temporal_mode(void) {
 // NVIDIA DLSS can run here (the probe found the GPU, driver and NGX runtime for it): the menu greys it out otherwise
 bool vk_dlss_available(void) { return !forced_off && atomic_load_explicit(&available, memory_order_acquire); }
 
+// FSR 3.1: AMD's runtime (fsr3_sdk.c: 3.1.6, Windows), or our own code (fsr31.c: 3.1.4 - Linux, the Steam Deck, and
+// Windows without that DLL). ODYSSEY_FSR31_NATIVE=1: ours also where the runtime is there (tests).
+static bool fsr31_native(void) {
+    static int want = -1;
+    if (want < 0) want = getenv("ODYSSEY_FSR31_NATIVE") && atoi(getenv("ODYSSEY_FSR31_NATIVE"));
+    return (want || !vk_fsr3_available()) && vk_fsr31_available();
+}
+bool vk_fsr31_any(void) { return vk_fsr3_available() || fsr31_native(); }
+
 bool vk_temporal_enabled(void) {
     if (g_settings.temporal_off) return false;  // (the menu's Upscale method: Off - the default)
     // (stereo 3D: the two eyes' pictures alternate frame by frame - a temporal upscaler's history would mix them. Off
     // while a 3D mode is on; the plain upscaler and anti-aliasing stay.)
     if (g_settings.stereo_mode > STEREO_OFF && g_settings.stereo_mode < STEREO_COUNT) return false;
     if (g_settings.temporal_backend == TEMPORAL_FSR3)
-        return g_settings.fsr3_mode != DLSS_OFF && vk_fsr3_available();
+        return g_settings.fsr3_mode != DLSS_OFF && vk_fsr31_any();
     if (g_settings.temporal_backend == TEMPORAL_FSR4)
-        return g_settings.fsr4_mode != DLSS_OFF && (vk_fsr4_available() || vk_fsr3_available());
+        return g_settings.fsr4_mode != DLSS_OFF && (vk_fsr4_available() || vk_fsr31_any());
     if (g_settings.temporal_backend == TEMPORAL_XESS)
         return g_settings.xess_mode != DLSS_OFF && vk_xess_available();
     if (g_settings.temporal_backend == TEMPORAL_FSR2) return g_settings.fsr3_mode != DLSS_OFF && vk_fsr2_available();
@@ -505,6 +514,7 @@ static bool reset_output(void) {
     vk_fsr3_release();
     vk_xess_release();
     vk_fsr2_release();
+    vk_fsr31_release();
     if (dlss.feature) ngx.release(dlss.feature);
     destroy_image(&dlss.output);
     dlss.feature = NULL;
@@ -631,6 +641,21 @@ static bool motion_init(VkCommandBuffer cb) {
     if (r != VK_SUCCESS) return failed("camera motion pipeline", (unsigned)r);
     return make_image(&dlss.motion, cb, dlss.w, dlss.h, VK_FORMAT_R16G16_SFLOAT,
                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+}
+
+// The picture's last column and row where the driver left them undrawn (g_vk.viewport_cut: a frame's jitter that moves
+// the scene left or up by part of a pixel): the ones beside them again, or the upscaler kept a dark line there.
+static void fill_cut_edges(VkCommandBuffer cb, VkImage image) {
+    if (!g_vk.viewport_cut || dlss.w < 2 || dlss.h < 2) return;
+    int w = (int)dlss.w, h = (int)dlss.h;
+    VkImageSubresourceLayers l = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    VkImageCopy edge[2] = {{l, {w - 2, 0, 0}, l, {w - 1, 0, 0}, {1, (uint32_t)h, 1}},
+                           {l, {0, h - 2, 0}, l, {0, h - 1, 0}, {(uint32_t)w, 1, 1}}};
+    for (int i = 0; i < 2; i++)
+        if (dlss.scene_jitter[i] < 0) {
+            vk_full_barrier(cb);
+            vkCmdCopyImage(cb, image, VK_IMAGE_LAYOUT_GENERAL, image, VK_IMAGE_LAYOUT_GENERAL, 1, &edge[i]);
+        }
 }
 
 static void motion_dispatch(VkCommandBuffer cb, const float transform[16]) {
@@ -768,6 +793,7 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
         for (int i = 0; i < 16; i += 5) matrix[i] = 1;
     }
     int stamp = timing_begin(cb, frame);
+    fill_cut_edges(cb, color->image);
     motion_dispatch(cb, matrix);
     unsigned r;
     uint64_t t0 = stamp >= 0 ? plat_now_ns() : 0;
@@ -782,12 +808,13 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
             .near_z = near_z, .far_z = far_z, .fov_y = 2 * atanf(1 / fabsf(proj[5])),
             .sharpness = *settings_temporal_sharpness() * 0.01f, .reset = reset,
             .ml = g_settings.temporal_backend == TEMPORAL_FSR4, .hdr = hdr};
-        if (fsr2) {
+        bool own = fsr3 && fsr31_native() && !(f.ml && vk_fsr4_available());
+        if (fsr2 || own) {
             Fsr2Frame g = {.color_view = view, .depth_view = dlss.depth.view, .motion_view = dlss.motion.view,
                 .output_view = dlss.output.view, .output = dlss.output.image, .w = dlss.w, .h = dlss.h, .ow = ow, .oh = oh,
                 .jitter = {f.jitter[0], f.jitter[1]}, .dt_ms = f.dt_ms, .near_z = f.near_z, .far_z = f.far_z,
-                .fov_y = f.fov_y, .sharpness = f.sharpness, .reset = reset};
-            r = vk_fsr2_dispatch(cb, &g) ? 1 : 0;
+                .fov_y = f.fov_y, .sharpness = f.sharpness, .reset = reset, .hdr = hdr};
+            r = own ? vk_fsr31_dispatch(cb, &g) : vk_fsr2_dispatch(cb, &g);
         } else if (xess) {
             XessFrame x = {.frame = f, .color_view = view, .depth_view = dlss.depth.view,
                 .motion_view = dlss.motion.view, .output_view = dlss.output.view, .mode = temporal_mode()};

@@ -20,7 +20,7 @@ MODE=${1:-quick}
 
 # the sources, LF line endings (the working copy may be CRLF), modification times kept so make stays incremental
 TAR=$(mktemp)
-tar -cf "$TAR" --exclude=tools/venv runtime tools Makefile data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin data/mods third_party/fsr2
+tar -cf "$TAR" --exclude=tools/venv runtime tools Makefile data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin data/mods third_party/fsr2 third_party/fsr31
 timeout 300 scp -q -o BatchMode=yes "$(cygpath -m "$TAR" 2>/dev/null || echo "$TAR")" "$DECK:sopr-sync.tar"
 rm -f "$TAR"
 # (unpacked into a staging folder and made LF there; only files whose content differs are copied into ~/sopr, so
@@ -45,7 +45,7 @@ if [ "$MODE" = bench ]; then
     NAME=${2:?bench name}
     ENVS=""
     for v in FULL USER_INI HANDHELD EARLY NOGMEM HITCH_MS GATE_MS WARP INPUT SAMPLE_AT SAMPLE_FRAMES SHOT EXTRA_INI PRESENT IMAGES GAME_ENV SAVE LAUNCH GS_SHOT SHOTS DATA TMO; do
-        [ -n "${!v:-}" ] && ENVS="$ENVS --setenv=$v=${!v}"
+        [ -n "${!v:-}" ] && ENVS="$ENVS --setenv=$v='${!v}'"  # (quoted: spaces and backslashes reach the run as given)
     done
     WAITS=$(( (${TMO:-900} + 60) / 10 ))  # (TMO=<seconds>: the run's time limit, 900 by default; a game code rebuild needs ~2400)
     $SSH "$DECK" "systemctl --user reset-failed sopr-bench 2>/dev/null; systemd-run --user --collect --unit=sopr-bench \

@@ -65,7 +65,7 @@ Program (SuperOdysseyRecomp.exe and the DLLs next to it)
 - The Roboto font, Roboto-Medium.ttf (Apache 2.0, Google) - Apache-2.0.txt
 
 Upscaler runtimes (unmodified, as the vendors ship them and signed by them; each loaded only when chosen in the menu)
-- nvngx_dlss.dll - NVIDIA DLSS 310.9.1, from https://github.com/NVIDIA/DLSS - NVIDIA-RTX-SDK-LICENSE.txt.
+- nvngx_dlss.dll - NVIDIA DLSS 310.9.16, from https://github.com/NVIDIA/DLSS - NVIDIA-RTX-SDK-LICENSE.txt.
   This software contains source code provided by NVIDIA Corporation.
 - amd_fidelityfx_loader_vk.dll, amd_fidelityfx_upscaler_vk.dll, amd_fidelityfx_framegeneration_vk.dll - AMD
   FidelityFX SDK 2.4.0 (FSR 3.1 / FSR 4, FSR frame generation), from
@@ -74,6 +74,8 @@ Upscaler runtimes (unmodified, as the vendors ship them and signed by them; each
   https://github.com/NVIDIAGameWorks/Streamline - NVIDIA-RTX-SDK-LICENSE.txt (headers: MIT)
 - fsr2/ - AMD FidelityFX Super Resolution 2.2.1 shaders (GLSL), from
   https://github.com/GPUOpen-Effects/FidelityFX-FSR2 - MIT, fsr2/LICENSE.txt (run by the recomp's own code)
+- fsr31/ - AMD FSR 3.1.4 shaders (GLSL, FidelityFX SDK 1.1.4), from
+  https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK - MIT, fsr31/LICENSE.txt (run by the recomp's own code)
 - libxess.dll - Intel XeSS 2.0.2, from https://github.com/intel/xess - Intel-XeSS-LICENSE.txt,
   Intel-XeSS-THIRD-PARTY.txt
 

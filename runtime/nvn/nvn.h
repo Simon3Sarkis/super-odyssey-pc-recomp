@@ -131,6 +131,10 @@ typedef struct {
     uint8_t extra[];
 } CmdRec;
 CmdRec *cmd_list(uint64_t handle);  // a list's first record, from its handle (NULL: none recorded there)
+CmdRec *cmd_list_quick(uint64_t handle);  // the same, remembered (the render thread only, as the three below)
+bool cmd_list_checked(uint64_t handle);
+void cmd_list_set_checked(uint64_t handle);
+void cmd_list_prefetch(const uint64_t *h, uint64_t at, uint64_t n);
 void nvn_ui_mark(Cpu *c, uint64_t guest_cmdbuf, int on, uint64_t anchored);  // (cmdbuf.c) CMD_UI_MARK into a recording
                                                                             // command buffer (anchored: a HUD layout's id)
 

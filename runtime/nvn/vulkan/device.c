@@ -913,6 +913,14 @@ static void create_device(void) {
     vk_xess_enable_features(&f, &f11, &f12, &f13);
 #endif
     g_vk.storage_write_without_format = b->shaderStorageImageWriteWithoutFormat;
+    {
+        const char *e = getenv("ODYSSEY_VIEWPORT_CUT");  // (0 / 1: tests)
+        VkPhysicalDeviceDriverProperties d = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+        VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &d};
+        vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
+        g_vk.viewport_cut = e ? atoi(e) != 0 : d.driverID == VK_DRIVER_ID_AMD_PROPRIETARY || d.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE;
+    }
+    g_vk.half_floats = f12.shaderFloat16 && b->shaderInt16;
     if (g_vk.placed_heap) { placed.pNext = f.pNext; f.pNext = &placed; }
     if (g_pw_enabled) { pidf.presentId = VK_TRUE, pwf.presentWait = VK_TRUE, pwf.pNext = f.pNext; f.pNext = &pidf; }
     if (g_vk.dyn_blend && !h->independentBlend) g_vk.dyn_blend = false;
@@ -1888,7 +1896,7 @@ static void hold_make(const TexBackend *src, TexBackend *dst) {
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
     *dst = (TexBackend){.format = src->format, .base_type = VK_IMAGE_VIEW_TYPE_2D, .width = src->width, .height = src->height,
                         .depth = 1, .layers = 1, .levels = 1, .samples = 1, .aspect = VK_IMAGE_ASPECT_COLOR_BIT, .scalable = src->scalable,
-                        .sx = src->sx, .sy = src->sy, .gpu_owned = true, .uploaded = true};
+                        .sx = src->sx, .sy = src->sy, .fx = src->fx, .fy = src->fy, .gpu_owned = true, .uploaded = true};
     VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &dst->image, &dst->mem, NULL));
     vk_image_init_layout(vk_cmd(), dst->image, VK_IMAGE_ASPECT_COLOR_BIT);
 }

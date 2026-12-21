@@ -255,7 +255,7 @@ static float tex_factor(const TexBackend *b, const NvnTexture *t, bool y) {
 bool renderer_texture_first_write(NvnTexture *t) {
     TexBackend *b = t ? (TexBackend *)t->backend : NULL;
     uint64_t total_frames = renderer_present_count();
-    if (!b || !b->presented || (b->sx == b->sy) || b->touched_frame == total_frames + 1) return false;
+    if (!b || !b->presented || (b->fx == b->fy) || b->touched_frame == total_frames + 1) return false;
     b->touched_frame = total_frames + 1;
     return true;
 }
@@ -451,13 +451,21 @@ static bool is_snorm_vkfmt(VkFormat vf) {
 
 static void create_image(NvnTexture *t, TexBackend *b) {
     VkFmt mf = fmt_of(t->format);
-    b->sx = b->scalable ? tex_factor(b, t, false) : 1;
-    b->sy = b->scalable ? tex_factor(b, t, true) : 1;
+    b->fx = b->sx = b->scalable ? tex_factor(b, t, false) : 1;
+    b->fy = b->sy = b->scalable ? tex_factor(b, t, true) : 1;
     uint32_t tw = t->width ? t->width : 1, th = t->height ? t->height : 1;
     if (b->scalable) {
         tw = (uint32_t)lroundf(tw * b->sx); th = (uint32_t)lroundf(th * b->sy);
         if (tw < 1) tw = 1;
         if (th < 1) th = 1;
+        // From here on the scale the image really has, so a pass over the whole texture covers exactly the whole image.
+        // With the factor itself a 720x405 target at 0.8531 was a 614x346 image drawn with a 614.25x345.52 viewport: the
+        // game's ambient shading, which blends in its last result at the point it was at, moved a little each frame and
+        // took in the edge no pass had drawn - dark ground growing from the picture's bottom whenever the game changed
+        // its resolution (#352: Cap Kingdom, turning the camera, window 1365x768).
+        static int exact = -1;  // (ODYSSEY_EXACT_SCALE=0: the factor, as before)
+        if (exact < 0) { const char *e = getenv("ODYSSEY_EXACT_SCALE"); exact = !e || !*e || atoi(e) != 0; }
+        if (exact && t->width && t->height) b->sx = (float)tw / t->width, b->sy = (float)th / t->height;
     }
     VkImageType type = VK_IMAGE_TYPE_2D;
     uint32_t layers = 1, depth = 1;
@@ -811,7 +819,7 @@ static TexBackend *tex_backend(NvnTexture *t) {
     TexBackend *b = t->backend;
     if (b) {
         // output resolution changed, or smooth gradients switched on / off (create_image "Banding"): reallocate
-        if ((b->scalable && (b->sx != tex_factor(b, t, false) || b->sy != tex_factor(b, t, true) ||
+        if ((b->scalable && (b->fx != tex_factor(b, t, false) || b->fy != tex_factor(b, t, true) ||
                              (b->debandable && !b->guest_format == (vk_deband() || vk_hdr_picture())))) ||
             (b->hdr_able && b->hdr_window != vk_hdr_picture())) {
             // The old picture goes into the new image, scaled. Most of these targets are drawn anew every frame, but

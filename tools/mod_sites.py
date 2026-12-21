@@ -1083,6 +1083,13 @@ SR_RECOMP_NOTES = SR_NOTES.replace(
     'SR-1.0.0\'s.')
 assert SR_RECOMP_NOTES != SR_NOTES, 'SR_NOTES changed: update SR_RECOMP_NOTES\' source sentence'
 
+RECOMP_NOTES = SR_NOTES.replace(
+    SR_RECOMP_SOURCE,
+    'Read from our SMOO-Plus fork\'s branch recomp (SR-1.0.0-recomp plus the gamemodes) and its LibHakkun '
+    '(sys @ ee22cec1a5cbd243ff704209a5ea7d8fe5ce1257 = 6c232a22 plus MapUtil.cpp\'s 64 KB-congruent alias address; '
+    'sys/addons at the release). Its hook and backup sources are the official pin\'s, so the write model is '
+    'SR-1.0.0\'s.')
+
 # One entry per release, keyed by the name --release takes. Everything that differs between releases lives here:
 # the source commit and subsdk4 identity, the LibHakkun pin, the hook/backup word counts, the two cited texts, the
 # game version key/name and any hook variables the scanner has to be told about. hook_syntax is 'legacy' for
@@ -1133,6 +1140,23 @@ RELEASES = {
         'backup_words': 5,
         'trampoline': SR_TRAMPOLINE,
         'notes': SR_RECOMP_NOTES,
+        'game_version_key': '100',
+        'game_version': '1.0.0',
+        'mod_variables': {},
+        'hook_syntax': 'static',
+        'replace_void_writes_ret': False,
+    },
+    # Our mod for the recomp (branch recomp): SR-1.0.0-recomp plus the gamemodes and the network fixes. Same LibHakkun.
+    'recomp-1.0-game100': {
+        'release': 'recomp-1.0-game100',
+        'commit': '1147bead67b07b49ec6d12c4ae448eaf59d3f786',
+        'subsdk4_sha256': '0ec8b07a8650619e86626c15b792fe87cd6edec4229afbfae83b3c5d08c75e08',
+        'libhakkun': 'LibHakkun @ ee22cec1a5cbd243ff704209a5ea7d8fe5ce1257 (its sys/): 6c232a22 plus MapUtil.cpp\'s '
+                     '64 KB-congruent alias address, config/config.cmake TRAMPOLINE_LEVEL 1',
+        'hook_words': 1,
+        'backup_words': 5,
+        'trampoline': SR_TRAMPOLINE,
+        'notes': RECOMP_NOTES,
         'game_version_key': '100',
         'game_version': '1.0.0',
         'mod_variables': {},

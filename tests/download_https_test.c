@@ -26,6 +26,7 @@ Settings g_settings;
 #if defined(_WIN32) || defined(__linux__)
 void settings_save(void) {}
 void plat_terminate(void) {}
+bool plat_exe_path(char *buf, size_t size) { (void)buf; (void)size; return false; }
 #endif
 
 static int g_fail;

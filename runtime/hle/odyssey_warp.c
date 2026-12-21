@@ -257,6 +257,7 @@ static void game_fxaa(uint64_t scene) {
 
 static void stage_scene_control(Cpu *c) {
     atomic_fetch_add(&g_stage_ticks, 1);
+    { extern void odyssey_far_anim_apply(void); odyssey_far_anim_apply(); }
     uint64_t now = renderer_present_count() + 1;
     if (g_scene_new) {
         if (!g_first_scene_start) g_first_scene_start = now;

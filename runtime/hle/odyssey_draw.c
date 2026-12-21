@@ -76,3 +76,49 @@ float odyssey_fov(float fovy) {
     float w = 2.0f * atanf(tanf(fovy * 0.5f) * (float)pct / 100.0f);
     return w < 3.0f ? w : 3.0f;  // (under 172 degrees)
 }
+
+// Distant animation (Graphics: "Distant animation": Switch / Medium / Smooth). Characters with
+// IsValidVariableFrameRateSkeletalAnim in their NpcParam (New Donk City's CityMan / CityManLow among them) animate by
+// their distance from the camera: al::ActorVariableFrameRateSkeletalAnimator::preMovement (1.0.0 0x700090c0c8) picks a
+// step from a table of six {distance, step} pairs (1.0.0 0x7001925c7c: 1600: 1, 2400: 2, 3200: 3, 4800: 4, 6000: 6,
+// 8000: 8; farther: 15, a constant in the code) and runs the skeletal animation only on every step-th frame, that many
+// frames at once (al::setSklAnimFrameRate 0 between, step on it) - faraway walkers show every 2nd .. 15th pose. The
+// table is rewritten: Medium smooth to 3200, then steps of at most 4 (its last distance out of reach: the 15 never
+// comes); Smooth the first distance out of reach, so every character gets step 1 (as the game does in demos and camera
+// zooms). Every moving character's bones then go to the GPU each frame, yet no clear cost was measured in New Donk City
+// (Draw distance Very high, the same spot: 59 FPS in steps, 58 Smooth). 1.0.0 only (the table's place in 1.4.1 is not
+// known: unchanged). Called each stage tick (odyssey_warp.c stage_scene_control); a change applies at once.
+typedef struct { float dist; int32_t step; } FarAnimRow;
+void odyssey_far_anim_apply(void) {
+    static const FarAnimRow modes[3][6] = {
+        {{1600.0f, 1}, {2400.0f, 2}, {3200.0f, 3}, {4800.0f, 4}, {6000.0f, 6}, {8000.0f, 8}},  // the game's own
+        {{3200.0f, 1}, {6400.0f, 2}, {9600.0f, 3}, {1.0e9f, 4}, {1.0e9f, 4}, {1.0e9f, 4}},
+        {{1.0e9f, 1}, {1.0e9f, 1}, {1.0e9f, 1}, {1.0e9f, 1}, {1.0e9f, 1}, {1.0e9f, 1}},
+    };
+    static int state = -1;  // -1 not checked, 0 not this game build (left alone), 1 the table found
+    static int applied = 0;
+    static int env = -2;
+    FarAnimRow *table = (FarAnimRow *)(uintptr_t)(MAIN_BASE + 0x1925c7cull);
+    if (state < 0) {
+        state = 0;
+        if (loader_main_is_v141()) {
+            LOG("[far-anim] game 1.4.1: distant animation left as the game has it\n");
+            return;
+        }
+        if (memcmp(table, modes[0], sizeof modes[0])) {
+            LOG("[far-anim] the distance table isn't where 1.0.0 has it: left alone\n");
+            return;
+        }
+        state = 1;
+        const char *e = getenv("ODYSSEY_FAR_ANIM");
+        env = e && *e ? (atoi(e) < 0 ? 0 : atoi(e) > 2 ? 2 : atoi(e)) : -1;
+    }
+    if (state != 1) return;
+    int want = env >= 0 ? env : g_settings.far_anim < 0 ? 0 : g_settings.far_anim > 2 ? 2 : g_settings.far_anim;
+    if (want == applied) return;
+    // (word by word while the game thread may read it: for a frame a character can get a step of either table)
+    for (int i = 0; i < 6; i++) table[i] = modes[want][i];
+    applied = want;
+    static const char *names[] = {"in steps (as the game)", "medium", "every frame"};
+    LOG("[far-anim] distant animation %s\n", names[want]);
+}

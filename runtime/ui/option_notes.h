@@ -67,6 +67,8 @@ static const OptionNote k_option_notes[] = {
      "Off (the default, as on the Switch). On with a fast graphics card."},
     {"Draw distance", "Objects and detailed models appear from farther away.",
      "Switch (the default, as on the Switch). High on a fast PC. Very high can halve the frame rate in busy kingdoms."},
+    {"Distant animation", "How smoothly characters farther away move (the game animates them in steps).",
+     "Switch (the default, as on the Switch). Medium or Smooth for smoothly walking crowds; no clear cost was measured."},
     {"Motion blur", "Camera-turn motion blur as on the Switch.", "On (the default), or Off for a sharper picture while turning."},
     {"Snapshot Mode at full frame rate", "Unlocks Snapshot Mode from 30 FPS to full gameplay rate.", "Off (the default), or On for smooth 60 FPS Snapshot Mode."},
     {"HUD and menu quality", "Clean, crisp edges on the game's HUD, text and menus on screens larger than the Switch's.",

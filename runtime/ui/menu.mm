@@ -1927,6 +1927,14 @@ static void tab_graphics(void) {
                    "to about 60 FPS); High costs nothing there. The landscape itself is unchanged. Switch: as on the Switch. Changes "
                    "at once.",
                    false);
+        static const char *fa[] = {"Switch", "Medium", "Smooth"};
+        opt_choice("Distant animation", &g_settings.far_anim, fa, 3, 0,
+                   "How often characters farther away get a new pose. The game animates them in steps by their distance "
+                   "(every 2nd to every 15th frame: the citizens of New Donk City walk in jerks). Medium: smooth twice as "
+                   "far, then every 2nd to 4th frame. Smooth: every character every frame. No clear cost was measured in New "
+                   "Donk City (Draw distance Very high, the same spot: 59 FPS with Switch, 58 with Smooth). Switch: as on "
+                   "the Switch. Changes at once.",
+                   false);
     }
     opt_toggle("Motion blur", &g_settings.motion_blur, true,
                "The game blurs the picture a little while the camera turns. Off: the picture stays sharp while it turns. "

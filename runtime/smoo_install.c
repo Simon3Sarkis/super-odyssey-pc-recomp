@@ -222,7 +222,7 @@ static bool unpack(const char *zip, const char *into, const char *log_path) {
             continue;
         }
         int code = -1;
-        for (int elapsed = 0; elapsed < 600; elapsed++) {  // (30 s: 2.5 MB)
+        for (int elapsed = 0; elapsed < 600; elapsed++) {  // (30 s: 4 MB)
             code = plat_proc_wait(p, false);
             if (code >= 0) break;
             if (atomic_load(&g_cancelled)) { plat_proc_kill(p); return false; }

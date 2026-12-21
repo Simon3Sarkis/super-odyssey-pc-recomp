@@ -2467,11 +2467,11 @@ static void online_section(void) {
     } else {
         snprintf(value, sizeof value, "%s", tr("Not downloaded"));
     }
-    const char *credit = tr("SMOO-Plus is by its authors, under the MIT licence. This copy comes from their GitHub "
+    const char *credit = tr("SMOO-Plus is by its authors, under the MIT licence. This copy comes from the recomp fork's GitHub "
                             "release (github.com/mitch030504/SMOO-Plus/releases); the zip and the code in it are checked "
                             "against the release's SHA-256 before anything is used.");
     if (busy) {
-        snprintf(sdesc, sizeof sdesc, tr("Downloading SMOO-Plus (about 2.5 MB) from its authors' GitHub release, in the "
+        snprintf(sdesc, sizeof sdesc, tr("Downloading SMOO-Plus (about 4 MB) from the recomp fork's GitHub release, in the "
                                          "background, so the game doesn't pause. Nothing is installed until the whole "
                                          "download is checked.\n\n%s"), credit);
     } else if (st.state == SMOO_INSTALL_FAILED) {
@@ -2496,12 +2496,12 @@ static void online_section(void) {
         snprintf(sdesc, sizeof sdesc, "%s %s\n\n%s", CODEMOD_SMOO_NAME ".", which, credit);
     } else {
         snprintf(sdesc, sizeof sdesc, tr("Not downloaded yet. With Online multiplayer (SMOO-Plus) on, the game downloads it "
-                                         "(about 2.5 MB); you can also put a release in mods/ yourself.\n\n%s"), credit);
+                                         "(about 4 MB); you can also put a release in mods/ yourself.\n\n%s"), credit);
     }
     opt_disable_next();
     opt_action("SMOO-Plus", value, sdesc);
     if (!busy && st.state == SMOO_INSTALL_FAILED) {
-        if (opt_action("Retry the download", "", tr("Downloads SMOO-Plus again from its authors' GitHub release, in the "
+        if (opt_action("Retry the download", "", tr("Downloads SMOO-Plus again from the recomp fork's GitHub release, in the "
                                                      "background. Nothing is installed until the whole download is "
                                                      "checked.")))
             smoo_install_retry(rt_data_root());

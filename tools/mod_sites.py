@@ -1149,8 +1149,8 @@ RELEASES = {
     # Our mod for the recomp (branch recomp): SR-1.0.0-recomp plus the gamemodes and the network fixes. Same LibHakkun.
     'recomp-1.0-game100': {
         'release': 'recomp-1.0-game100',
-        'commit': '1147bead67b07b49ec6d12c4ae448eaf59d3f786',
-        'subsdk4_sha256': '0ec8b07a8650619e86626c15b792fe87cd6edec4229afbfae83b3c5d08c75e08',
+        'commit': '499abceb9d2af0132d125008c2057d0b2c9e2ef2',
+        'subsdk4_sha256': '19a691d024fae06d8a3c9e0c6696f1c30ab3af2d1c97182be5acc0a5f4a17b22',
         'libhakkun': 'LibHakkun @ ee22cec1a5cbd243ff704209a5ea7d8fe5ce1257 (its sys/): 6c232a22 plus MapUtil.cpp\'s '
                      '64 KB-congruent alias address, config/config.cmake TRAMPOLINE_LEVEL 1',
         'hook_words': 1,

@@ -66,10 +66,10 @@ in those captures, so this does not establish an FSR 4 ML rendering fault. The
 cause is unresolved; use FSR 3.1 directly if it occurs and include a capture in
 the report. The beta is not promoted to the main build on this evidence.
 
-The shared capture still supplies camera-only motion vectors, without separate
-object motion or reactive/composition masks. Reconstruction currently includes
-the composed HUD. Fast objects, particles, transparencies and HUD text therefore
-need continued visual review. This beta does not claim perfect temporal quality
+The shared capture supplies motion vectors for the camera and for moving models
+(`runtime/nvn/vulkan/object_motion.c`), without reactive/composition masks.
+Reconstruction currently includes the composed HUD. Particles, transparencies and
+HUD text therefore need continued visual review. This beta does not claim perfect temporal quality
 or full-game coverage.
 
 ## Validation and community checklist

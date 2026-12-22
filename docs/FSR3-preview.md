@@ -33,10 +33,10 @@ fsr3_cas = 0
 fsr3_cas_sharpness = 20
 ```
 
-The shared scene capture currently supplies camera-only motion vectors. Separate
-object motion and reactive/composition masks are not yet available, and the
-current reconstruction point includes the game's composed HUD. Fast independent
-movement, particles and transparent effects need visual testing. This preview
+The shared scene capture supplies motion vectors for the camera and for moving
+models. Reactive/composition masks are not yet available, and the current
+reconstruction point includes the game's composed HUD. Particles and transparent
+effects need visual testing. This preview
 has been exercised on the test machine's NVIDIA GPU; AMD/Intel hardware testing
 is still needed before claiming support is verified on those devices.
 

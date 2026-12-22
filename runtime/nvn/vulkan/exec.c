@@ -23,6 +23,7 @@
 #include "vk.h"
 #include "dlss_probe.h"
 #include "gtao.h"
+#include "object_motion.h"
 #include "../output_scale.h"
 // (the preparation's threads: every core but one, up to this - ODYSSEY_PREP_THREADS=<n> for measurements)
 #define NT_MAX 64
@@ -2250,6 +2251,8 @@ static void queue_job(void (*fn)(void *), void *arg, int q) {
     pthread_cond_signal(&jobs_cond);
     pthread_mutex_unlock(&jobs_lock);
 }
+
+void vk_worker_job(void (*fn)(void *), void *arg) { queue_job(fn, arg, 1); }  // (no draw waits for it: object_motion.c)
 
 static void run_job(void (*fn)(void *), void *arg) {
     if (sync_shaders()) { fn(arg); return; }
@@ -9342,11 +9345,15 @@ static uint32_t sbcopy_at[16];   // (~0: not one the shader reads)
 static int gslide = -1;
 static uint64_t gslide_cap;
 
-// Constant buffer k of a stage (renderer.m bind_cbufs), copied into transient memory.
+// Constant buffer k of a stage (renderer.m bind_cbufs), copied into transient memory. cbuf_cpu: what was copied, valid
+// until the next call (object_motion.c keeps it for the next frame).
+static const void *cbuf_cpu;
 static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32_t gx, uint32_t gy, uint32_t gz) {
     static const uint8_t zeros[0x10000];
     if (k == 0) {
-        uint32_t drv[0x800 / 4] = {0};
+        static uint32_t drv[0x800 / 4];
+        memset(drv, 0, sizeof drv);
+        cbuf_cpu = drv;
         if (si->uses_gmem) gt_sbufs(stage);
         if (stage == 5) {
             drv[0x200 / 4] = gx; drv[0x204 / 4] = gy; drv[0x208 / 4] = gz;
@@ -9396,11 +9403,13 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
         NvnShaderStage *ss = &st.program->stages[stage];
         uint64_t size = ss->const_size ? ss->const_size : 16;
         if (size < si->cbuf_size[1]) size = si->cbuf_size[1];
+        cbuf_cpu = (const void *)(uintptr_t)(ss->code_addr + ss->const_offset);
         return ubo_span(guest_copy(ss->code_addr + ss->const_offset, size), size);  // (constant: shared per submission)
     }
     int idx = k - 3;  // cbuf_base
     Range r = (idx >= 0 && idx < 18) ? st.ubuf[stage][idx] : (Range){0, 0};
     uint64_t size = si->cbuf_size[k] ? si->cbuf_size[k] : 256;
+    cbuf_cpu = zeros;
     if (!r.addr) return ubo_span(vk_transient_copy(zeros, size, 256), size);
     if ((si->cbuf_dynamic & (1u << k)) && r.size) size = r.size > 0x10000 ? 0x10000 : r.size;
     if (size > r.size && r.size) size = r.size;
@@ -9409,15 +9418,16 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     // compared over the bytes the shader reads)
     uint64_t src = r.addr;
     const void *pose = stage == 0 ? odyssey_pose_render_palette(src, size) : NULL;
-    if (pose) return ubo_span(vk_transient_copy(pose, size, 256), size);
+    if (pose) { cbuf_cpu = pose; return ubo_span(vk_transient_copy(pose, size, 256), size); }
     {   // (a draw between two ticks, runtime/hle/odyssey_pose.c: a rigidly drawn model's block starts with its bone's
         // matrix at the tick - bound with the matrix of the draw's own time in its place)
         extern const float *odyssey_pose_render_rigid(const void *block, uint64_t size);
         const float *m = stage == 0 && size <= 0x1000 ? odyssey_pose_render_rigid((const void *)(uintptr_t)src, size) : NULL;
         if (m) {
-            uint8_t block[0x1000];
+            static uint8_t block[0x1000];
             memcpy(block, (const void *)(uintptr_t)src, size);
             memcpy(block, m, 48);
+            cbuf_cpu = block;
             return ubo_span(vk_transient_copy(block, size, 256), size);
         }
     }
@@ -9425,6 +9435,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     // snapshot: later CPU writes must not leak in. Shared by the draws of one submission binding the same range:
     // within a command list nothing writes guest memory (no inline UpdateUniformBuffer: that writes through below
     // and drops the shared copies).
+    cbuf_cpu = (const void *)(uintptr_t)src;
     return ubo_span(guest_copy(src, size), size);
 }
 
@@ -10470,6 +10481,14 @@ static bool guest_direct(uint64_t addr, uint64_t size, VkBuffer *buf, VkDeviceSi
     return true;
 }
 
+bool vk_guest_buffer(uint64_t addr, uint64_t size, VkSpan *out) {
+    if (!addr || !size) return false;
+    if (guest_direct(addr, size, &out->buf, &out->off)) return true;
+    if (size > 4u << 20) return false;
+    *out = guest_copy(addr, size);
+    return true;
+}
+
 static int g_cs_n;  // (compute program table below)
 
 // In-place reboot (device.c backend_reset; GPU idle): drop what is keyed by guest addresses - programs by code
@@ -10488,6 +10507,9 @@ void vk_exec_reset(void) {
     pclear.color_mask = 0;
     pclear.depth = pclear.stencil = false;
     fb_cache_clear();
+#ifndef __APPLE__
+    vk_om_reset();
+#endif
     last_pipe_pp = NULL;
     pipe_state_gen++;
     memset(prog_tab, 0, sizeof prog_tab);
@@ -10532,6 +10554,17 @@ void vk_exec_reset(void) {
         if (t) SDL_DetachThread(t);
     }
 }
+
+#ifndef __APPLE__
+// A picture painted on a surface, whose detail the temporal upscalers sharpen (vk_dlss_surface_lod_bias). The others with
+// levels are light: cube maps, HDR maps and targets the game blurs step by step, which its shaders read at the level they
+// want. Sharpened too, those took light away: Mario stood 15-20% darker with DLSS, FSR or XeSS than without. The game's
+// painted pictures are block compressed, and the light ones aren't (or are HDR: BC6).
+static bool surface_picture(const TexBackend *t, int type) {
+    return (type == TEXTYPE_2D || type == TEXTYPE_2D_ARRAY) && t->format >= VK_FORMAT_BC1_RGB_UNORM_BLOCK &&
+           t->format <= VK_FORMAT_BC7_SRGB_BLOCK && t->format != VK_FORMAT_BC6H_UFLOAT_BLOCK && t->format != VK_FORMAT_BC6H_SFLOAT_BLOCK;
+}
+#endif
 
 static void texture_info(int stage, ShaderInfo *si, int i, VkDescriptorImageInfo *out, float sc[2], uint32_t wh[2]) {
     ShaderTexture *st_ = &si->tex[i];
@@ -10586,7 +10619,7 @@ static void texture_info(int stage, ShaderInfo *si, int i, VkDescriptorImageInfo
         NvnSamplerDesc *desc = &((NvnSamplerDesc *)st.spool->entries)[tsc];
 #ifndef __APPLE__  // (the temporal upscalers: every Vulkan build)
         const TexBackend *sampled = sampled_texture ? sampled_texture->backend : NULL;
-        float bias = stage == 1 && st.ds[0] && st.rt.depth && sampled && sampled->levels > 1 &&
+        float bias = stage == 1 && st.ds[0] && st.rt.depth && sampled && sampled->levels > 1 && surface_picture(sampled, st_->type) &&
                      !(sampled->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && desc->min_filter >= 2 && !desc->compare_mode
                          ? vk_dlss_surface_lod_bias(st.rt.depth->backend) : 0;
         if (bias < 0) {
@@ -10723,6 +10756,7 @@ static void sbcopy_select(int stage, const ShaderInfo *si) {
     prof_sbcopy[0]++; prof_sbcopy[1] += total;
 }
 
+static bool om_draw;  // (object_motion.c) this draw's vertex blocks are noted
 static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t set, int stage, ShaderInfo *si, const float *rscale_row0,
                                  const float tint[8], uint32_t gx, uint32_t gy, uint32_t gz, const VkDescriptorImageInfo *pre_ii,
                                  const VkImageView *storage_views) {
@@ -10759,6 +10793,7 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
         } else if (b->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER && b->binding < 18) {
             bi[n] = cbuf_info(stage, si, (int)b->binding, gx, gy, gz);
             w[n].pBufferInfo = &bi[n];
+            if (om_draw && set == 0) vk_om_block(b->binding, &bi[n], cbuf_cpu);
         } else if (b->type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
             bi[n] = b->binding == GFAST_BUFFER_INDEX ? gfast_info() : gmem_info_stage(stage);
             w[n].pBufferInfo = &bi[n];
@@ -12044,6 +12079,9 @@ have_pipe:
     // build the vertex set now and the fragment set after the decision (stage_set fills tex_sc for stage 1).
     if (prof) prof_dyn += SDL_GetTicksNS() - prof_td_;
     PROF_T0();
+#ifndef __APPLE__
+    om_draw = dw && native && mode != 0 && !g_interp_replaying && vk_om_begin(st.rt.depth->backend, pr->vi, renderer_present_count());
+#endif
     VkDescriptorSet vset = stage_set(pr, pr->set_layout[0], 0, 0, pr->vi, NULL, NULL, 0, 0, 0, NULL, NULL);
     PROF_ADD(prof_sets);
     VkDescriptorImageInfo fii[64];
@@ -12414,6 +12452,26 @@ have_pipe:
                       st.rt.ncolor && st.rt.color[0] ? st.rt.color[0]->height : 0, st.rt.ncolor && st.rt.color[0] ? st.rt.color[0]->format : 0);
     if (!use_index) D_draw(cb, count, inst, first, base_inst);
     else D_draw_indexed(cb, icount, inst, 0, base_vertex, base_inst);
+    if (om_draw && !(indexed && r->x[1] == 0)) {  // (not 8-bit indices, widened above)
+        OmDrawInfo *o = vk_om_draw(pr->code[0], indexed ? r->x[3] : 0, indexed ? icount : count, first, inst, base_vertex,
+                                   k.used_streams & 1 ? st.vbuf[0].addr : 0);
+        if (o) {
+            *o = (OmDrawInfo){.vs = {pr, pr->code[0], pr->cmax[0], pr->vkey}, .iaddr = indexed ? r->x[3] : 0,
+                              .isize = itype_vk == VK_INDEX_TYPE_UINT16 ? 2 : 4, .count = indexed ? icount : count, .first = first, .inst = inst,
+                              .base_inst = base_inst, .base_vertex = base_vertex, .topo = tp, .restart = pre, .cull = cm, .front = ff,
+                              .vp = ss.vp, .sc = ss.sc};
+            memcpy(o->akind, akind, sizeof o->akind);
+            o->layout.attr_mask = k.attr_mask, o->layout.streams = k.used_streams, o->layout.topo_class = cls;
+            for (int i = 0; i < OM_ATTRS; i++)
+                if (k.attr_mask >> i & 1) o->layout.fmt[i] = k.attr_fmt[i], o->layout.off[i] = k.attr_off[i], o->layout.bind[i] = k.attr_bind[i];
+            for (int s = 0; s < OM_STREAMS; s++)
+                if (k.used_streams >> s & 1) {
+                    o->layout.stride[s] = k.stride[s], o->layout.divisor[s] = k.divisor[s];
+                    if (s != ZERO_BINDING) o->vaddr[s] = st.vbuf[s].addr, o->vsize[s] = st.vbuf[s].size;
+                }
+        }
+    }
+    om_draw = false;
     stat_draws++;
     if (k.write_mask[0]) pass_color_drawn = true;
     dbg_draws++;

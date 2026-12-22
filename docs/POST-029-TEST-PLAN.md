@@ -137,7 +137,8 @@ This is an ordinary-upscaler fallback, not FSR operating in a downscaling mode.
 A supported fixed 1080p input / 4K output Quality run reached frame 3000 with
 at least 1680 FSR evaluations. Jitter sequence length now uses the actual scale
 instead of the quality preset's nominal scale. A Native AA control also exited
-zero at frame 3000. Moving characters still lack object motion vectors.
+zero at frame 3000. Moving characters had no
+motion vectors of their own then (they do since: `docs/ENGINEERING-NOTES.md`).
 
 ## Controller/UI event starvation
 

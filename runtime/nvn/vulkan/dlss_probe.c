@@ -5,6 +5,7 @@
 #include "fsr2.h"
 #include "sl_glue.h"
 #include "gtao.h"
+#include "object_motion.h"
 
 #ifndef __APPLE__
 // (the temporal upscalers' common pipeline - scene detection, jitter, depth, motion vectors - on every Vulkan build;
@@ -404,6 +405,13 @@ float vk_dlss_surface_lod_bias(const TexBackend *depth) {
     return dlss.w < dlss.ow ? log2f((float)dlss.w / dlss.ow) : 0;
 }
 
+// The main scene is being drawn into this depth buffer, for a frame the upscaler will take
+bool vk_dlss_scene_depth(const TexBackend *depth, uint64_t frame) {
+    return depth->image == dlss.source_depth && depth->width == dlss.w && depth->height == dlss.h && vk_temporal_enabled() &&
+           !(dlss.scene_ready && dlss.frame == frame) &&
+           temporal_dimensions_supported(depth->width, depth->height, dlss.target_w, dlss.target_h);
+}
+
 void vk_dlss_viewport_jitter(const TexBackend *depth, uint64_t frame, float offset[2]) {
     offset[0] = offset[1] = 0;
     // Learn the exact main-scene depth image from the bloom input, rather than
@@ -598,11 +606,14 @@ static bool reprojection(float out[16]) {
     return true;
 }
 
+// (a colour attachment for the moving objects' pass: object_motion.c)
+#define MOTION_USAGE (VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | \
+                      VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
 static bool motion_init(VkCommandBuffer cb) {
     if (dlss.motion.image) return true;
     if (dlss.motion_pipeline)
         return make_image(&dlss.motion, cb, dlss.w, dlss.h, VK_FORMAT_R16G16_SFLOAT,
-                          VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+                          MOTION_USAGE, VK_IMAGE_ASPECT_COLOR_BIT);
     static const char shader[] =
         "#version 450\n"
         "layout(local_size_x=8, local_size_y=8) in;\n"
@@ -640,7 +651,7 @@ static bool motion_init(VkCommandBuffer cb) {
     vkDestroyShaderModule(g_vk.dev, module, NULL);
     if (r != VK_SUCCESS) return failed("camera motion pipeline", (unsigned)r);
     return make_image(&dlss.motion, cb, dlss.w, dlss.h, VK_FORMAT_R16G16_SFLOAT,
-                      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+                      MOTION_USAGE, VK_IMAGE_ASPECT_COLOR_BIT);
 }
 
 // The picture's last column and row where the driver left them undrawn (g_vk.viewport_cut: a frame's jitter that moves
@@ -795,6 +806,10 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
     int stamp = timing_begin(cb, frame);
     fill_cut_edges(cb, color->image);
     motion_dispatch(cb, matrix);
+    vk_om_save(cb, 0, color->image, fmt == VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4, dlss.w, dlss.h, frame);
+    vk_om_save(cb, 1, dlss.motion.image, 4, dlss.w, dlss.h, frame);
+    vk_om_render(cb, dlss.depth.view, dlss.motion.view, dlss.w, dlss.h, frame, reset);
+    vk_om_save(cb, 2, dlss.motion.image, 4, dlss.w, dlss.h, frame);
     unsigned r;
     uint64_t t0 = stamp >= 0 ? plat_now_ns() : 0;
     if (fsr3 || xess || fsr2) {
@@ -857,6 +872,7 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
     dlss.history = true;
     dlss.last_eval = frame;
     dlss.last_eval_ns = now;
+    vk_om_end_frame(frame);
     atomic_store_explicit(&dlss.live_w, dlss.w, memory_order_relaxed);
     atomic_store_explicit(&dlss.live_h, dlss.h, memory_order_relaxed);
     atomic_store_explicit(&dlss.live_ow, ow, memory_order_relaxed);
@@ -879,7 +895,7 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
         SlFrame s = {.depth = {dlss.depth.image, dlss.depth.view, VK_FORMAT_D32_SFLOAT, dlss.w, dlss.h,
                                VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT},
                      .mvec = {dlss.motion.image, dlss.motion.view, VK_FORMAT_R16G16_SFLOAT, dlss.w, dlss.h,
-                              VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT},
+                              MOTION_USAGE},
                      .jitter = {dlss.scene_jitter[0], dlss.scene_jitter[1]}, .aspect = (float)dlss.w / dlss.h, .reset = reset};
         for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) s.view_to_clip[r * 4 + c] = proj[c * 4 + r];  // (row vectors)
         memcpy(s.clip_to_prev_clip, matrix, sizeof s.clip_to_prev_clip);  // (the motion pass's, column major: = row vectors)

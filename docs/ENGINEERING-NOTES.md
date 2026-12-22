@@ -153,6 +153,21 @@ Players reported the frame rate falling after a while. On Linux and the Steam De
   On Windows it stands in when the DLL is missing (`ODYSSEY_FSR31_NATIVE=1` forces it). Two traps: the GLSL half float
   versions of the two pyramid passes are empty stubs (no exposure, HDR a third too dark: they are built in full
   precision), and the shader names the luminance history rgba8 while AMD's image is half floats.
+- **Moving characters with a temporal upscaler** (`runtime/nvn/vulkan/object_motion.c`, 2026-12-21): the upscalers knew
+  the camera's motion only, so Mario running next to a still camera was blurred. Every draw into the scene's depth is
+  now noted with its vertex constants, paired with last frame's draw of the same mesh, and the ones that moved are drawn
+  once more: their own vertex shader runs with this frame's and last frame's constants, and the difference is the motion.
+  `tools/motion_check.py` rates it (last frame moved along the vectors against this frame): on the moving pixels the error
+  falls to 24-47% of before, in four kingdoms, on 1.0.0 and 1.4.1, with DLSS, FSR 2, FSR 3.1 and XeSS, at 60 and 120 FPS.
+  Traps: Mario's shaders sample a texture in the vertex shader (for light, not position); a rigid model's block (c7)
+  changes past its matrix while the model stands still; AMD's "no limit" is 4294967295, -1 as an int. Not covered:
+  particles and other transparent effects (they write no depth). Cost: about
+  0.7 ms of CPU a frame in New Donk City, less elsewhere (`ODYSSEY_OM_AB=1` measures it: on and off by turns in one
+  run; two runs differ by more than that). `ODYSSEY_OBJECT_MOTION=0` turns it off.
+- **Upscalers changed the light** (2026-12-21): the sharper texture level an upscaler asks for was given to every texture
+  with levels, also cube maps and light pictures whose blur level the shaders choose. With DLSS Performance Mario stood
+  20% darker and the Sand Kingdom's ground glittered far too much. Only block-compressed 2D pictures (the painted ones)
+  get it now; brightness is within 1-2% of the same upscaler at native resolution. `ODYSSEY_TEMPORAL_NO_BIAS=1` leaves it off everywhere.
 - **FSR 4 on a card it isn't made for** ([#66](https://github.com/Simon3Sarkis/super-odyssey-pc-recomp/issues/66)):
   AMD's runtime offered its FSR 4 provider on a Radeon RX 6700 XT, and the picture broke whenever the game changed its
   resolution. FSR 4 is offered on the RX 9000 series only; other cards get FSR 3.1.

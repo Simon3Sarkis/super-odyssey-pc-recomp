@@ -111,6 +111,11 @@ bool subsdk4_fits(uint64_t base, uint64_t size, char *why, size_t why_size) {
 // (loader_set_host_data / loader_host_data / loader_host_data_reset are the runtime's own: runtime/loader_hostdata.c is
 // compiled in, so the reboot's second boot is its table's, not a stand-in's)
 void diagnostics_fatal_text(char *out, size_t size) { if (size) out[0] = 0; }
+void diagnostics_reason(char *head, size_t hn, char *advice, size_t an, char *detail, size_t dn) {
+    if (hn) head[0] = 0;
+    if (an) advice[0] = 0;
+    if (dn) detail[0] = 0;
+}
 bool diagnostics_capture_crash(char *out, size_t size) { (void)out, (void)size; return false; }
 bool mods_applied(void) { return false; }
 int renderer_guard_fault(uint64_t addr, bool can_step, bool is_write) { (void)addr; (void)can_step; (void)is_write; return 0; }

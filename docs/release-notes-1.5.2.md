@@ -13,3 +13,4 @@
 - **Dark line at the right or bottom edge** with FSR and XeSS on AMD graphics cards on Windows. I could only test this on a Radeon 780M.
 - **Shader stutter**: more shaders are prepared ahead, from a tour of every kingdom.
 - **Steam Deck**: a few percent less work for the processor in busy places such as New Donk City.
+- **Mac download**: 1.5.1 didn't get one because the Mac version failed to build. It builds again, and is added to this release a little after the others.

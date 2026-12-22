@@ -12,25 +12,23 @@
 #include "rt.h"       // MAIN_BASE, SUBSDK0_BASE, SDK_BASE
 
 // The one SMOO-Plus release the app installs itself (Settings > Online: runtime/smoo_install.c), from the mod's own
-// GitHub release - the recomp fork's SR-1.0.0 build, the only known one whose code runs on Windows, Linux and macOS
-// (alias64k, below: the KNOWN table's "SMOO-Plus SR-1.0.0 (recomp fork)"). One place says which release the app
-// installs: the zip's size and SHA-256, and the SHA-256 of the subsdk4 it must hold (its folder's exefs/subsdk4), are
-// checked before any of it is extracted or used.
-#define CODEMOD_SMOO_RELEASE "sr-1.0.0-recomp.1"
-#define CODEMOD_SMOO_NAME "SMOO-Plus SR-1.0.0 (recomp fork)"  // (the KNOWN table's name, for the settings' status row)
-#define CODEMOD_SMOO_ZIP_URL                                                                                              \
-    "https://github.com/mitch030504/SMOO-Plus/releases/download/" CODEMOD_SMOO_RELEASE "/SMOO-Plus-SR-1.0.0-recomp.zip"
-#define CODEMOD_SMOO_ZIP_SIZE 2518514ull
-#define CODEMOD_SMOO_ZIP_SHA256 "65012748f41becf4fabb6160f8eb9581e7667df3625706adc9d355a940f1c1b5"
-#define CODEMOD_SMOO_SUBSDK4_SHA256 "fe0c76d5cf54263e29f0d961a0afdd39735469fd60b25e15b83c0d452d49b59f"
-#define CODEMOD_SMOO_FOLDER "SMOO-Plus-SR-recomp"  // the zip's one folder: what the installed copy's folder is named
+// GitHub release - the recomp fork's build, whose code runs on Windows, Linux and macOS (alias64k, below). One place says
+// which release the app installs: each zip's size and SHA-256, and the SHA-256 of the subsdk4 it must hold (its folder's
+// exefs/subsdk4), are checked before any of it is extracted or used. The names are the KNOWN table's.
+#define CODEMOD_SMOO_RELEASE "recomp-1.0"
+#define CODEMOD_SMOO_URL "https://github.com/mitch030504/SMOO-Plus/releases/download/" CODEMOD_SMOO_RELEASE "/"
+#define CODEMOD_SMOO_NAME "SMOO-Plus for the recomp 1.0"
+#define CODEMOD_SMOO_ZIP_URL CODEMOD_SMOO_URL "SMOO-Plus-recomp-1.0-game100.zip"
+#define CODEMOD_SMOO_ZIP_SIZE 3657695ull
+#define CODEMOD_SMOO_ZIP_SHA256 "5a0d836cf0e726a4b088712f0d02a94a6a8ba793d340411595da2695e9e5e858"
+#define CODEMOD_SMOO_SUBSDK4_SHA256 "112e910113d73c768daa71869aaac1913a4b3ebb1d63ddeb46429a371779e268"
+#define CODEMOD_SMOO_FOLDER "SMOO-Plus-recomp-game100"  // the zip's one folder: what the installed copy's folder is named
 // The same for players whose game files are 1.4.1: the mod's build for that version
 #define CODEMOD_SMOO141_NAME "SMOO-Plus for the recomp 1.0 (game 1.4.1)"
-#define CODEMOD_SMOO141_ZIP_URL                                                                                           \
-    "https://github.com/mitch030504/SMOO-Plus/releases/download/recomp-1.0/SMOO-Plus-recomp-1.0-game141.zip"
-#define CODEMOD_SMOO141_ZIP_SIZE 3671338ull
-#define CODEMOD_SMOO141_ZIP_SHA256 "5a828ac5172ff4a5d1d0f843b27cbdc17b994603eb9bcad87b4ad35a784512f5"
-#define CODEMOD_SMOO141_SUBSDK4_SHA256 "d96997db788b482b83e36c622e46c35b1dd474ef21c5fb78eaa4956949f52360"
+#define CODEMOD_SMOO141_ZIP_URL CODEMOD_SMOO_URL "SMOO-Plus-recomp-1.0-game141.zip"
+#define CODEMOD_SMOO141_ZIP_SIZE 3671358ull
+#define CODEMOD_SMOO141_ZIP_SHA256 "0a45b6198dcd114fea79852443318256a5cd3106ffa910c5764e73c8a14e7e42"
+#define CODEMOD_SMOO141_SUBSDK4_SHA256 "b893aeb74485bcd56cafe330e2c564799156701a650b6e185afa0e20e129fc77"
 #define CODEMOD_SMOO141_FOLDER "SMOO-Plus-recomp-game141"
 
 typedef struct {

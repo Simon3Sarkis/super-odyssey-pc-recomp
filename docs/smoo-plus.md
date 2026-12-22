@@ -11,7 +11,7 @@ off the port behaves exactly as without this feature - no network, and no SMOO-P
    app downloads the one for your game. Players on both versions can play together.
 2. Open **Settings > Online** and turn **Online multiplayer (SMOO-Plus)** on. Set a **Player name** there too.
 3. The app downloads SMOO-Plus from the mod's own GitHub release in the background (about 4 MB), checks it, and keeps
-   it next to your game files (`online/SMOO-Plus-recomp/`): there is no zip to unzip and nothing to put in `mods/`.
+   it next to your game files (`online/SMOO-Plus-recomp-game100/`, or `-game141/`): there is no zip to unzip and nothing to put in `mods/`.
    The row under the switch says when it is installed; if it can't be downloaded, it says why and has **Retry**. With
    the switch on, a start that finds no whole copy (after **Remove the downloaded SMOO-Plus**, or after a copy failed
    its check) and no runnable copy of your own in `mods/` starts the download then too, without opening this page; the
@@ -67,7 +67,7 @@ addresses, which Windows requires and macOS' 16 KB pages accept.
   no whole copy installed (`smoo_install_boot`) - downloads the release
   (`runtime/download.h`, the updater's HTTPS transport), checks the zip's size and SHA-256, unpacks it with bsdtar
   (Windows' system tar) into a temporary folder, checks the unpacked `subsdk4`'s SHA-256 and its `romfs/`, and only then
-  renames it into `online/SMOO-Plus-recomp/`, and removes an earlier release's copy - so the game's scan only ever sees a whole, checked copy. The scan
+  renames it into `online/SMOO-Plus-recomp-game100/` (or `-game141/`), and removes an earlier release's copy - so the game's scan only ever sees a whole, checked copy. The scan
   treats it as a switched-on code mod while the switch is on (its `romfs/` layered under the player's own mods'),
   which is what makes the setup build its library at the next start exactly as a `mods/` install does. The release
   itself can't ship with the app: its `romfs/` holds modified copies of the game's own layout files.

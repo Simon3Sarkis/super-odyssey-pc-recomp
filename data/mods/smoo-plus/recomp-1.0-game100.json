@@ -2,7 +2,7 @@
  "mod": "SMOO-Plus",
  "release": "recomp-1.0-game100",
  "commit": "635eb85764fd46fb57b3c604177c3f4e295d3728",
- "subsdk4_sha256": "79da1ece219fd4cb49083e21a521e6d12285d062b9b239d9e4ebc80bc37fa1bd",
+ "subsdk4_sha256": "112e910113d73c768daa71869aaac1913a4b3ebb1d63ddeb46429a371779e268",
  "game": {
   "version": "1.0.0",
   "main_build": "3ca12dfaaf9c82da"

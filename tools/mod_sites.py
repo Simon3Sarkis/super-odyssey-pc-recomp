@@ -1170,7 +1170,7 @@ RELEASES = {
     'recomp-1.0-game100': {
         'release': 'recomp-1.0-game100',
         'commit': '635eb85764fd46fb57b3c604177c3f4e295d3728',
-        'subsdk4_sha256': '79da1ece219fd4cb49083e21a521e6d12285d062b9b239d9e4ebc80bc37fa1bd',
+        'subsdk4_sha256': '112e910113d73c768daa71869aaac1913a4b3ebb1d63ddeb46429a371779e268',
         'libhakkun': 'LibHakkun @ ee22cec1a5cbd243ff704209a5ea7d8fe5ce1257 (its sys/): 6c232a22 plus MapUtil.cpp\'s '
                      '64 KB-congruent alias address, config/config.cmake TRAMPOLINE_LEVEL 1',
         'hook_words': 1,
@@ -1186,7 +1186,7 @@ RELEASES = {
     'recomp-1.0-game141': {
         'release': 'recomp-1.0-game141',
         'commit': '635eb85764fd46fb57b3c604177c3f4e295d3728',
-        'subsdk4_sha256': '28a97ef69d676ff4733392fdd97c7524207b7b0a31815f13ba94aecdfcc53af0',
+        'subsdk4_sha256': 'b893aeb74485bcd56cafe330e2c564799156701a650b6e185afa0e20e129fc77',
         'libhakkun': 'LibHakkun @ ee22cec1a5cbd243ff704209a5ea7d8fe5ce1257 (its sys/): 6c232a22 plus MapUtil.cpp\'s '
                      '64 KB-congruent alias address, config/config.cmake TRAMPOLINE_LEVEL 1',
         'hook_words': 1,

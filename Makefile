@@ -675,7 +675,7 @@ endif
 # zip (no network), checks the pinned SHA-256s, a damaged or cut-short zip and an unpacked copy that isn't the release's
 # (refused, nothing half-installed, the installed copy untouched), and what the mods scan makes of the copy with the
 # switch on, with it off, and with a copy in mods/ winning over it. SMOO_ZIP=<the release's zip> (read-only): the mod's
-# GitHub release's SMOO-Plus-SR-1.0.0-recomp.zip. The real runtime files run; the app's parts they ask for are in the
+# GitHub release's zip for game 1.0.0. The real runtime files run; the app's parts they ask for are in the
 # test, and the unpacking runs bsdtar (Windows: the system's own tar.exe, which is the one the app's extractor names).
 SMOO_ZIP ?=
 # Windows builds and runs these as test-win-native does (WIN_CC, WIN_TEST_RUN, WIN_TEST_LIBS: the build's own clang

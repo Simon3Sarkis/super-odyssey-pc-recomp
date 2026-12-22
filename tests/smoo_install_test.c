@@ -413,11 +413,11 @@ static int scan_download_only(void) {
     check(mods_download_info(&dl) && dl.managed && dl.on && dl.code_state == MOD_CODE_ACTIVE,
           "the downloaded copy is a switched-on code mod of its own (state %d)", dl.code_state);
     check(mods_codemod_scan(&st), "mods_codemod_scan: the downloaded copy runs");
-    check(st.downloaded && st.mod && !strcmp(st.mod->name, "SMOO-Plus SR-1.0.0 (recomp fork)"),
+    check(st.downloaded && st.mod && !strcmp(st.mod->name, CODEMOD_SMOO_NAME),
           "its code is the release's known one (%s), not a mod in mods/", st.mod ? st.mod->name : "(none)");
-    check(strstr(st.path, "/online/SMOO-Plus-SR-recomp/exefs/subsdk4") != NULL, "from its own folder: %s", st.path);
+    check(strstr(st.path, "/online/" CODEMOD_SMOO_FOLDER "/exefs/subsdk4") != NULL, "from its own folder: %s", st.path);
     int n = mods_files(&v);
-    check(n == 7, "its romfs/ files apply: %d (LayoutData/*.szs and the font)", n);
+    check(n == 16, "its romfs/ files apply: %d", n);
     mods_files_free(v, n);
     codemod_scan();
     check(codemod_state()->mod && codemod_state()->downloaded,
@@ -467,7 +467,7 @@ static int scan_own_off(void) {
     check(mods_codemod_scan(&st) && st.downloaded && strstr(st.path, "/online/"),
           "the downloaded copy runs instead: %s", st.path);
     int n = mods_files(&v);
-    check(n == 7, "and its files apply (%d)", n);
+    check(n == 16, "and its files apply (%d)", n);
     mods_files_free(v, n);
     return g_fail ? 1 : 0;
 }
@@ -586,7 +586,7 @@ int main(void) {
         sha_hex(sub, hex);
         check(!strcmp(hex, CODEMOD_SMOO_SUBSDK4_SHA256), "its subsdk4 is the release's (%s...)", hex);
         snprintf(file, sizeof file, "%s/romfs/LayoutData", dir);
-        check(count_entries(file, NULL) == 6, "its romfs/LayoutData is there, whole (%d .szs files)",
+        check(count_entries(file, NULL) == 12, "its romfs/LayoutData is there, whole (%d .szs files)",
               count_entries(file, NULL));
         check(count_entries(online, ".smoo-install-") == 0, "no temporary folder is left next to it");
         check(count_entries(online, "SMOO-Plus") == 1 && count_entries(online, "other") == 1,

@@ -2533,9 +2533,9 @@ static void tab_mods(float scale) {
                       "If two mods change the same file, the one higher in the list wins.\n\nCode mods: IPS and pchtxt "
                       "patches in a mod's exefs folder work (mods/<Mod name>/exefs/...) - switching one on or off "
                       "rebuilds the patched parts of the game code at the next start. Of the mods that add their own "
-                      "program (subsdk), the known SMOO-Plus builds for game 1.0.0 run with Online multiplayer "
-                      "(SMOO-Plus) on: on Linux every known release; on Windows and macOS only the recomp fork's "
-                      "SR-1.0.0 build. Online play is in the Online section below, which downloads that build for you - a "
+                      "program (subsdk), the known SMOO-Plus builds run with Online multiplayer (SMOO-Plus) on, "
+                      "each for its own version of the game: on Linux every known release; on Windows and macOS only the "
+                      "recomp fork's builds. Online play is in the Online section below, which downloads that build for you - a "
                       "SMOO-Plus release put in this folder still works, and wins over the downloaded one. Other subsdk "
                       "mods can't be used, and while one of these runs, IPS / pchtxt patches are left out.";
     opt_begin("##mods", scale);
@@ -2552,7 +2552,7 @@ static void tab_mods(float scale) {
         bool code = m->code_state != MOD_CODE_NONE;
         if (code) {
             if (m->code_state == MOD_CODE_ACTIVE) {
-                k += snprintf(d + k, sizeof d - k, "A code mod: %s, for game 1.0.0.\n\n", m->code_name);
+                k += snprintf(d + k, sizeof d - k, "A code mod: %s, for game %s.\n\n", m->code_name, m->code_game);
                 if (m->code_blocked)
                     k += snprintf(d + k, sizeof d - k, "Another code mod is on, and only one can run: while both are on, "
                                   "neither does. Switch one off.\n\n");

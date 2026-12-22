@@ -38,7 +38,7 @@ static void utf16_to_utf8(const uint16_t *s, int units, char *out, size_t cap) {
 // nn::swkbd::ShowKeyboard(nn::swkbd::String *out, const nn::swkbd::ShowKeyboardArg &arg) -> nn::Result
 // String = {void *ptr; size_t bufSize}
 // ShowKeyboardArg (probed 2026-10-08, naming Link): +0x3ac text max length, +0x3b0 min length, +0x3c0 / +0x3c4
-// initial text offset / length (UTF-16) in the work buffer at +0x4d0. The game reads the answer as UTF-8.
+// initial text offset / length (UTF-16) in the work buffer (its place depends on the SDK). The game reads the answer as UTF-8.
 // The arg starts with libnx's SwkbdArgCommon (checked against .refs/libnx-swkbd/libnx_swkbd.h): type u32 at 0x0,
 // okButtonText u16[9] at 0x4, left / right at 0x16 / 0x18, dicFlag / pad at 0x1a / 0x1b, keySetDisableBitmask 0x1c,
 // initialCursorPos 0x20, headerText u16[65] at 0x24, subText u16[129] at 0xa6, guideText u16[257] at 0x1a8, pad
@@ -50,7 +50,8 @@ HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", swk
     uint64_t ptr = LD64(out), size = LD64(out + 8);
     int max_len = (int)*(const int32_t *)(uintptr_t)(arg + 0x3ac);
     uint32_t off = *(const uint32_t *)(uintptr_t)(arg + 0x3c0), n = *(const uint32_t *)(uintptr_t)(arg + 0x3c4);
-    uint64_t wb = LD64(arg + 0x4d0);
+    // (the SDK of 1.0.0 has a shorter config: SetInitialTextUtf8 there reads the buffer at +0x400, 1.4.1's at +0x4d0)
+    uint64_t wb = LD64(arg + (loader_main_is_v141() ? 0x4d0 : 0x400));
     char initial[96] = "";
     for (uint32_t i = 0; wb && i < n && i < sizeof initial - 1; i++) {
         uint16_t ch = *(const uint16_t *)(uintptr_t)(wb + off + 2 * i);

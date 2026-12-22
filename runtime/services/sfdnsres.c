@@ -21,6 +21,8 @@
 //   size), (errno u32, ret s32, serialized size u32) for getaddrinfo's. The errno field holds a GaiError (Ryujinx's
 //   IResolver writes its GaiError enum there: NO_DATA for an unknown name, TRY_AGAIN for a timeout), which is what
 //   gai_strerror is asked about - not one of the SDK's own errno values.
+//   The WithOptions forms (game 1.4.1's SDK uses those) have the size first: (size, h_errno, errno) and, for
+//   getaddrinfo's, (size, ret, h_errno, errno).
 //
 // The lookups run on the host's resolver (getaddrinfo / getnameinfo), off the guest cores (kernel_ungated_begin).
 #include <errno.h>
@@ -368,9 +370,10 @@ static void do_hostent(IpcReq *req, IpcResp *resp, bool by_addr) {
     host_lookup_free(ai);
     LOG("[sfdnsres] GetHostBy%s %s: h_errno %d, errno %d, %u bytes\n", by_addr ? "Addr" : "Name",
         by_addr ? "(address)" : l.name, h, errnum, size);
-    OUT(int32_t, 0) = h;
-    OUT(int32_t, 4) = errnum;
-    OUT(uint32_t, 8) = size;
+    bool options = req->cmd >= 10;
+    OUT(uint32_t, options ? 0 : 8) = size;
+    OUT(int32_t, options ? 4 : 0) = h;
+    OUT(int32_t, options ? 8 : 4) = errnum;
     resp_size(resp, 12);
 }
 
@@ -468,6 +471,14 @@ static void do_addr_info(IpcReq *req, IpcResp *resp) {
     }
     host_lookup_free(ai);
     LOG("[sfdnsres] GetAddrInfo %s %s: errno %d, ret %d, %d bytes\n", node, service, errnum, ret, size);
+    if (req->cmd == 12) {
+        OUT(uint32_t, 0) = (uint32_t)size;
+        OUT(int32_t, 4) = ret;
+        OUT(int32_t, 8) = H_SUCCESS;
+        OUT(int32_t, 12) = ret ? errnum : 0;
+        resp_size(resp, 16);
+        return;
+    }
     OUT(int32_t, 0) = errnum;
     OUT(int32_t, 4) = ret;
     OUT(uint32_t, 8) = (uint32_t)size;

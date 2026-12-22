@@ -1000,6 +1000,19 @@ static void test_dns(void) {
     check(out_i32(&hb, 0) == 1 && out_u32(&hb, 8) == 0, "GetHostByName of an unknown name: h_errno %d, %u bytes",
           out_i32(&hb, 0), out_u32(&hb, 8));
 
+    // The same with options, as game 1.4.1's SDK asks: the size comes first
+    memset(out, 0, sizeof out);
+    Call ho = hn;
+    ho.req.cmd = 10;
+    run(&ho, h);
+    size2 = (int32_t)out_u32(&ho, 0);
+    ok = out_i32(&ho, 4) == 0 && size2 > 0 && decode_hostent(out, (size_t)size2, &he) && he.naddr >= 1;
+    check(ok && he.addr[0] == htonl(0x7F000001u), "GetHostByName with options: %d bytes, h_errno %d", size2, out_i32(&ho, 4));
+    Call ao = hn;
+    ao.req.cmd = 12;
+    run(&ao, h);
+    check(ao.resp.data_size == 16 && out_u32(&ao, 0) > 0 && out_i32(&ao, 4) == 0, "GetAddrInfo with options: %u bytes, ret %d",
+          out_u32(&ao, 0), out_i32(&ao, 4));
     // The error texts (hstrerror / gai_strerror on the console)
     char text[0x80];
     int32_t one = 1, two = 2;

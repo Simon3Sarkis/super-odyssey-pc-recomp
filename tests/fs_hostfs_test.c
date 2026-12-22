@@ -24,6 +24,7 @@
 #include "../runtime/hle.h"
 #include "../runtime/ipc.h"
 #include "../runtime/mods.h"
+#include "../runtime/romfs_read.h"
 
 // services/fs.c's test accessors: the host fd behind an IFile (the guest never sees it) and the reboot hook
 // (RT_ON_RESET's fs_reset is static).
@@ -76,6 +77,12 @@ uint8_t *sarc_fill_missing(const uint8_t *mod, size_t mod_n, const uint8_t *orig
                            int *added) {
     (void)mod, (void)mod_n, (void)orig, (void)orig_n;
     *out_n = 0, *added = 0;
+    return NULL;
+}
+uint8_t *sarc_with_files(const uint8_t *orig, size_t orig_n, const SarcFile *files, int nfiles, size_t *out_n,
+                         int *replaced, uint32_t *align) {
+    (void)orig, (void)orig_n, (void)files, (void)nfiles;
+    *out_n = 0, *replaced = 0, *align = 4;
     return NULL;
 }
 

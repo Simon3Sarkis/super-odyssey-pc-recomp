@@ -54,8 +54,10 @@ typedef struct {
     unsigned ptbr_paths, ptbr_matches;  // Caminhos conhecidos e hashes reconhecidos, um bit por arquivo.
 } ModInfo;
 
-// One file of a switched-on mod (runtime/services/fs.c): its path in the RomFS and on the host
-typedef struct { char *rel, *host; uint64_t size; int mod; bool used; } ModFile;
+// One file of a switched-on mod (runtime/services/fs.c): its path in the RomFS and on the host. `unpacked`: a folder named
+// like an archive (romfs/ObjectData/Mario.szs/ holding Mario.bfres, ...): its loose files go into the game's archive of
+// that name at start-up, replacing the game's files of the same names and adding the others (host: the folder; size 0)
+typedef struct { char *rel, *host; uint64_t size; int mod; bool used, unpacked; } ModFile;
 enum { MOD_REPLACED, MOD_ADDED, MOD_SKIPPED };
 
 #ifdef __cplusplus

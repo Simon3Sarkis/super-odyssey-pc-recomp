@@ -59,6 +59,12 @@ static void mod_name(const char *id, char *out, size_t cap) {
     if (!out[0]) strlcpy(out, MODS_DIR "/romfs", cap);
 }
 
+// A folder named like an archive (".szs"): a mod's loose files for that archive (ModFile.unpacked)
+static bool unpacked_dir(const char *name) {
+    size_t n = strlen(name);
+    return n > 4 && !strcasecmp(name + n - 4, ".szs");
+}
+
 static int count_files(const char *dir, const char *rel, ModInfo *mod) {
     DIR *d = opendir(dir);
     if (!d) return 0;
@@ -69,7 +75,7 @@ static int count_files(const char *dir, const char *rel, ModInfo *mod) {
         char p[1400], r[1024];
         snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         snprintf(r, sizeof r, "%s%s%s", rel, rel[0] ? "/" : "", e->d_name);
-        if (is_dir(p)) n += count_files(p, r, mod);
+        if (is_dir(p) && !unpacked_dir(e->d_name)) n += count_files(p, r, mod);
         else {
             n++;
             int file = mod ? localization_ptbr_file(r) : -1;
@@ -594,9 +600,10 @@ static void walk(int mod, const char *root, const char *rel, ModFile **v, int *n
         snprintf(h2, sizeof h2, "%s/%s", root, r2);
         struct stat sb;
         if (stat(h2, &sb)) continue;
-        if (S_ISDIR(sb.st_mode)) { walk(mod, root, r2, v, n, cap); continue; }
+        bool unpacked = S_ISDIR(sb.st_mode) && unpacked_dir(e->d_name);
+        if (S_ISDIR(sb.st_mode) && !unpacked) { walk(mod, root, r2, v, n, cap); continue; }
         if (*n == *cap) { *cap = *cap ? *cap * 2 : 256; *v = realloc(*v, sizeof **v * *cap); }
-        (*v)[(*n)++] = (ModFile){strdup(r2), strdup(h2), (uint64_t)sb.st_size, mod, false};
+        (*v)[(*n)++] = (ModFile){strdup(r2), strdup(h2), unpacked ? 0 : (uint64_t)sb.st_size, mod, false, unpacked};
     }
     closedir(d);
 }

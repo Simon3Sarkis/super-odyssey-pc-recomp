@@ -813,7 +813,7 @@ Remove the downloaded SMOO-Plus ||| Remover o SMOO-Plus baixado
 Removes the copy this app downloaded (not one in mods/). Turn Online multiplayer (SMOO-Plus) off and on again to download it again. ||| Remove a cópia que este app baixou (não a de mods/). Desligue e ligue o Multijogador online (SMOO-Plus) para baixar de novo.
 SMOO-Plus ||| SMOO-Plus
 Gives the game a network connection and runs SMOO-Plus's code (the copy the app downloads, or one in mods/), for online co-op. ||| Dá ao jogo uma conexão de rede e roda o código do SMOO-Plus (a cópia que o app baixa, ou uma em mods/), para o coop online.
-It needs game 1.0.0, and these game files are another version, so it can't run. ||| Precisa do jogo 1.0.0, e estes arquivos do jogo são de outra versão, então não roda.
+It is for another version of the game than these files, so it can't run. ||| É para outra versão do jogo, diferente destes arquivos, então não roda.
 The game can't run this copy; the log says why. ||| O jogo não consegue rodar esta cópia; o log diz por quê.
 PC Settings	Configurações do PC
 All settings	Todas as configurações

@@ -31,7 +31,7 @@
 #include <windows.h>
 #endif
 
-#include "codemod.h"   // the pinned release (CODEMOD_SMOO_*)
+#include "codemod.h"   // the pinned release (codemod_smoo_pin)
 #include "download.h"  // download_https_file: the updater's transport
 #include "mods.h"      // mods_online_dir: where the copy is kept
 #include "nxcrypto.h"  // nx_sha256
@@ -83,7 +83,7 @@ static bool is_dir(const char *p) {
 static bool copy_dir(const char *root, char *out, size_t cap) {
     char base[1024];
     return mods_online_dir(root, base, sizeof base) &&
-           (size_t)snprintf(out, cap, "%s/%s", base, CODEMOD_SMOO_FOLDER) < cap;
+           (size_t)snprintf(out, cap, "%s/%s", base, codemod_smoo_pin(root)->folder) < cap;
 }
 
 bool smoo_install_installed(const char *data_root) {
@@ -114,7 +114,7 @@ static bool file_sha256_hex(const char *path, uint64_t max, char hex[65]) {
     return ok;
 }
 
-bool smoo_install_check_zip(const char *zip, char *why, size_t cap) {
+bool smoo_install_check_zip(const CodeModPin *pin, const char *zip, char *why, size_t cap) {
     if (why && cap) why[0] = 0;
     char hex[65];
     // (the size is part of it: a truncated download is refused before its hash is even compared)
@@ -130,12 +130,12 @@ bool smoo_install_check_zip(const char *zip, char *why, size_t cap) {
     }
     long size = ftell(f);
     fclose(f);
-    if ((uint64_t)(size < 0 ? 0 : size) != CODEMOD_SMOO_ZIP_SIZE) {
+    if ((uint64_t)(size < 0 ? 0 : size) != pin->zip_size) {
         if (why && cap)
             snprintf(why, cap, "The download isn't the SMOO-Plus release (its size is wrong). Nothing was installed.");
         return false;
     }
-    if (!file_sha256_hex(zip, CODEMOD_SMOO_ZIP_SIZE, hex) || strcmp(hex, CODEMOD_SMOO_ZIP_SHA256)) {
+    if (!file_sha256_hex(zip, pin->zip_size, hex) || strcmp(hex, pin->zip_sha256)) {
         if (why && cap)
             snprintf(why, cap, "The download doesn't match the SMOO-Plus release (its SHA-256 is another one). Nothing "
                                "was installed.");
@@ -144,12 +144,12 @@ bool smoo_install_check_zip(const char *zip, char *why, size_t cap) {
     return true;
 }
 
-bool smoo_install_check_dir(const char *dir, char *why, size_t cap) {
+bool smoo_install_check_dir(const CodeModPin *pin, const char *dir, char *why, size_t cap) {
     if (why && cap) why[0] = 0;
     char path[1600], hex[65];
     snprintf(path, sizeof path, "%s/exefs/subsdk4", dir ? dir : "");
     // (the release's own subsdk4: its code is what the runtime loads as a fourth module)
-    if (!file_sha256_hex(path, SUBSDK4_MAX, hex) || strcmp(hex, CODEMOD_SMOO_SUBSDK4_SHA256)) {
+    if (!file_sha256_hex(path, SUBSDK4_MAX, hex) || strcmp(hex, pin->subsdk4_sha256)) {
         if (why && cap)
             snprintf(why, cap, "The unpacked copy isn't SMOO-Plus's code (subsdk4's SHA-256 is another one). Nothing was "
                                "installed.");
@@ -245,9 +245,9 @@ static bool unpack(const char *zip, const char *into, const char *log_path) {
     return false;
 }
 
-// A zip already on this disk, into the temporary folder (still only CODEMOD_SMOO_ZIP_SIZE bytes: a file that isn't the
+// A zip already on this disk, into the temporary folder (still only `size` bytes, the release's: a file that isn't the
 // release isn't read to its end).
-static bool copy_zip(const char *from, const char *to) {
+static bool copy_zip(const char *from, const char *to, uint64_t size) {
     FILE *in = rt_fopen_utf8(from, "rb"), *out = in ? rt_fopen_utf8(to, "wb") : NULL;
     bool ok = in && out;
     uint64_t total = 0;
@@ -255,21 +255,21 @@ static bool copy_zip(const char *from, const char *to) {
     size_t n;
     while (ok && (n = fread(data, 1, sizeof data, in))) {
         total += n;
-        ok = total <= CODEMOD_SMOO_ZIP_SIZE && !atomic_load(&g_cancelled) && fwrite(data, 1, n, out) == n;
+        ok = total <= size && !atomic_load(&g_cancelled) && fwrite(data, 1, n, out) == n;
     }
     if (in) { ok = ok && !ferror(in); fclose(in); }
     if (out && fclose(out)) ok = false;
     return ok;
 }
 
-// The copies of earlier releases: this version of the app doesn't run them. Only once the new one is in place.
-static void remove_older(const char *base) {
+// The copies of earlier releases, and another game version's (downloaded again if that one comes back): this version of the app doesn't run them. Only once the new one is in place.
+static void remove_older(const char *base, const char *folder) {
     DIR *d = opendir(base);
     if (!d) return;
     struct dirent *e;
     while ((e = readdir(d))) {
         char dir[1600];
-        if (strncmp(e->d_name, "SMOO-Plus", 9) || !strcmp(e->d_name, CODEMOD_SMOO_FOLDER)) continue;
+        if (strncmp(e->d_name, "SMOO-Plus", 9) || !strcmp(e->d_name, folder)) continue;
         snprintf(dir, sizeof dir, "%s/%s", base, e->d_name);
         if (is_dir(dir)) LOG("[online] an earlier copy%s: %s\n", plat_remove_tree(dir) ? " was removed" : " couldn't be removed", dir);
     }
@@ -282,8 +282,9 @@ static void *worker(void *unused) {
     char error[256] = "Couldn't prepare an installation folder. Check the game-data folder's permissions.";
     bool ok = false, own_stage = false;
     snprintf(root, sizeof root, "%s", g_root);
+    const CodeModPin *pin = codemod_smoo_pin(root);
     if (!mods_online_dir(root, base, sizeof base)) goto done;
-    snprintf(final, sizeof final, "%s/%s", base, CODEMOD_SMOO_FOLDER);
+    snprintf(final, sizeof final, "%s/%s", base, pin->folder);
     if (!is_dir(base) && mkdir(base, 0755) && errno != EEXIST) goto done;
     for (int i = 0; i < 8 && !own_stage; i++) {
         snprintf(stage, sizeof stage, "%s/.smoo-install-%08x", base, arc4random());
@@ -295,18 +296,18 @@ static void *worker(void *unused) {
     snprintf(log_path, sizeof log_path, "%s/extract.log", stage);
     if (atomic_load(&g_cancelled)) goto done;
     if (g_zip[0]) {
-        if (!copy_zip(g_zip, zip)) {
+        if (!copy_zip(g_zip, zip, pin->zip_size)) {
             snprintf(error, sizeof error, "Couldn't read the SMOO-Plus zip. Nothing was installed.");
             goto done;
         }
-    } else if (!download_https_file(CODEMOD_SMOO_ZIP_URL, zip, CODEMOD_SMOO_ZIP_SIZE, progress, NULL, why, sizeof why)) {
+    } else if (!download_https_file(pin->zip_url, zip, pin->zip_size, progress, NULL, why, sizeof why)) {
         LOG("[online] the download failed: %s\n", why[0] ? why : "(no reason)");
         snprintf(error, sizeof error, "Couldn't download SMOO-Plus. Check the connection, then Retry.");
         goto done;
     }
     if (atomic_load(&g_cancelled)) goto done;
     state(SMOO_INSTALL_VERIFY, 1, NULL);
-    if (!smoo_install_check_zip(zip, error, sizeof error)) goto done;
+    if (!smoo_install_check_zip(pin, zip, error, sizeof error)) goto done;
     if (mkdir(unpacked, 0755) && errno != EEXIST) {
         snprintf(error, sizeof error, "Couldn't prepare an installation folder. Check the game-data folder's permissions.");
         goto done;
@@ -317,7 +318,7 @@ static void *worker(void *unused) {
                                       "was damaged. Nothing was installed.");
         goto done;
     }
-    if (!smoo_install_check_dir(unpacked, error, sizeof error)) goto done;
+    if (!smoo_install_check_dir(pin, unpacked, error, sizeof error)) goto done;
     if (atomic_load(&g_cancelled)) goto done;
     state(SMOO_INSTALL_PUBLISH, 1, NULL);
     // (a copy from an older install or a crash: removed only now, with the new one whole and checked, and replaced by
@@ -331,10 +332,10 @@ static void *worker(void *unused) {
         goto done;
     }
     ok = true;
-    remove_older(base);
+    remove_older(base, pin->folder);
 done:
     if (own_stage) plat_remove_tree(stage);
-    if (ok) LOG("[online] SMOO-Plus %s installed: %s (the next start builds its game code)\n", CODEMOD_SMOO_RELEASE, final);
+    if (ok) LOG("[online] %s installed: %s (the next start builds its game code)\n", pin->name, final);
     else if (!atomic_load(&g_cancelled)) LOG("[online] SMOO-Plus wasn't installed: %s\n", error);
     state(ok ? SMOO_INSTALL_READY : atomic_load(&g_cancelled) ? SMOO_INSTALL_CANCELLED : SMOO_INSTALL_FAILED,
           ok ? 1 : 0, ok || atomic_load(&g_cancelled) ? NULL : error);

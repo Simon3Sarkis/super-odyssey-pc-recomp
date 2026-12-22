@@ -7,7 +7,8 @@ off the port behaves exactly as without this feature - no network, and no SMOO-P
 
 ## Playing
 
-1. Set up the game as usual, from **version 1.0.0** game files (SMOO-Plus is made for 1.0.0, not 1.4.1).
+1. Set up the game as usual, from **version 1.0.0 or 1.4.1** game files. There is a build of the mod for each, and the
+   app downloads the one for your game. Players on both versions can play together.
 2. Open **Settings > Online** and turn **Online multiplayer (SMOO-Plus)** on. Set a **Player name** there too.
 3. The app downloads SMOO-Plus from the mod's own GitHub release in the background (about 4 MB), checks it, and keeps
    it next to your game files (`online/SMOO-Plus-recomp/`): there is no zip to unzip and nothing to put in `mods/`.
@@ -23,6 +24,10 @@ off the port behaves exactly as without this feature - no network, and no SMOO-P
 
 **Hide & Seek, Sardines and Freeze Tag**: pause menu > the mod's settings > Game Mode Settings picks the mode. Then
 **L + D-pad Left** starts and stops playing it, and **L + D-pad Down** resets the timer. Everyone has to pick the same mode.
+
+**Game 1.4.1's extra outfits**: other players see them only on a server that says it supports 1.4.1, such as the recomp's
+own ([Smoo-Plus-Server](https://github.com/mitch030504/Smoo-Plus-Server), branch `recomp`). On any other server, smoo.it's
+included, others see plain Mario instead, because a 1.0.0 game doesn't have those outfits.
 
 The copy the app downloads is the recomp fork's **recomp-1.0** build
 ([mitch030504/SMOO-Plus](https://github.com/mitch030504/SMOO-Plus/releases)), the only known build whose code runs on
@@ -41,13 +46,14 @@ multiplayer (SMOO-Plus)** on. The known builds (others are refused, with the rea
 
 | Build | Windows | Linux | macOS |
 |---|---|---|---|
-| SMOO-Plus recomp-1.0 (the one Settings > Online downloads; has the game modes) | yes | yes | yes |
+| SMOO-Plus recomp-1.0 for game 1.0.0 (the one Settings > Online downloads; has the game modes) | yes | yes | yes |
+| SMOO-Plus recomp-1.0 for game 1.4.1 (the same, for that version) | yes | yes | yes |
 | SMOO-Plus SR-1.0.0, recomp fork build | yes | yes | yes |
 | SMOO-Plus SR-1.0.0 (official release) | no - its memory aliases can't be mapped on Windows | yes | no - same reason |
 | SMOO-Plus 0.6.0-pre (official release) | no - same reason | yes | no - same reason |
 
 recomp-1.0 is SR-1.0.0 with the three game modes added and with everything it receives checked, so that a bad server or
-player can't crash the game. It plays on the same servers. Both fork builds map their memory aliases at 64 KB-aligned
+player can't crash the game. It plays on the same servers. All other builds in this table are for game 1.0.0. The fork's builds map their memory aliases at 64 KB-aligned
 addresses, which Windows requires and macOS' 16 KB pages accept.
 
 ## How it works

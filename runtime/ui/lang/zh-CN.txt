@@ -592,7 +592,7 @@ Remove the downloaded SMOO-Plus ||| 删除已下载的 SMOO-Plus
 Removes the copy this app downloaded (not one in mods/). Turn Online multiplayer (SMOO-Plus) off and on again to download it again. ||| 删除本应用下载的副本（不包括 mods/ 中的副本）。关闭再开启“在线多人游戏 (SMOO-Plus)”即可重新下载。
 SMOO-Plus ||| SMOO-Plus
 Gives the game a network connection and runs SMOO-Plus's code (the copy the app downloads, or one in mods/), for online co-op. ||| 为游戏提供网络连接，并运行 SMOO-Plus 的代码（本应用下载的副本，或 mods/ 中的副本），用于在线合作。
-It needs game 1.0.0, and these game files are another version, so it can't run. ||| 它需要游戏 1.0.0，而这些游戏文件是另一个版本，因此无法运行。
+It is for another version of the game than these files, so it can't run. ||| 它适用于另一个游戏版本，与这些游戏文件不符，因此无法运行。
 The game can't run this copy; the log says why. ||| 游戏无法运行此副本；原因见日志。
 PC Settings	PC 设置
 All settings	所有设置

@@ -104,12 +104,41 @@ EXPECTED = {
 # the fork tree is the official manifest's, byte for byte), so it is checked against SR-1.0.0's table too.
 EXPECTED['SR-1.0.0-recomp'] = EXPECTED['SR-1.0.0']
 
+
+# Our mod for the recomp: the same source for both game versions. 1.4.1's main exports no names, so its targets are
+# offsets (syms141/), and what differs is behind SMO_141 (drop_other_game).
+EXPECTED['recomp-1.0-game100'] = [
+    ('play guide: the 1.0.0 branch of #ifdef SMO_141',
+     'main', 'src/hooks/gameModeHooks.cpp:122', 'patch', {'offset': 0x20cb4c}, 'bl', 1),
+    ('registerCoinCollect hook',
+     'main', 'src/hooks/syncHooks.cpp:180', 'hook',
+     {'symbol': '_ZN17CoinCollectHolder19registerCoinCollectEP11CoinCollect'}, 'trampoline', 1),
+    ('requestShowHtmlViewer hook (1.0.0 only)',
+     'main', 'src/hooks/qolHooks.cpp:44', 'hook', {'symbol': '_ZN2rs21requestShowHtmlViewerEPKN2al18IUseSceneObjHolderE'},
+     'trampoline', 1),
+    ('nn::socket::Initialize replace',
+     'sdk', 'src/hooks/initHooks.cpp:39', 'hook', {'symbol': '_ZN2nn6socket10InitializeEPvmmi'}, 'replace', 1),
+]
+EXPECTED['recomp-1.0-game141'] = [
+    ('play guide: the 1.4.1 branch of #ifdef SMO_141',
+     'main', 'src/hooks/gameModeHooks.cpp:117', 'patch', {'offset': 0x1e79dc}, 'bl', 1),
+    ('CoinCollect::init hook, where 1.4.1 registers the coin',
+     'main', 'src/hooks/syncHooks.cpp:176', 'hook', {'offset': 0x1a2930}, 'trampoline', 1),
+    ('R_metroCostumeDoor, 1.4.1\'s own address',
+     'main', 'src/hooks/qolHooks.cpp:40', 'patch', {'offset': 0x2313d0}, 'bl', 1),
+    ('nn::socket::Initialize replace',
+     'sdk', 'src/hooks/initHooks.cpp:39', 'hook', {'symbol': '_ZN2nn6socket10InitializeEPvmmi'}, 'replace', 1),
+]
+
 # Sites whose "when" must not be "always" (installed at run time, inside another hook).
 CONDITIONAL = {
     '0.6.0-pre': {'src/main.cpp:102'},
     'SR-1.0.0': {'src/hooks/initHooks.cpp:38'},
 }
 CONDITIONAL['SR-1.0.0-recomp'] = CONDITIONAL['SR-1.0.0']
+CONDITIONAL['recomp-1.0-game100'] = CONDITIONAL['recomp-1.0-game141'] = {'src/hooks/initHooks.cpp:39'}
+
+BUILD_IDS = {'1.0.0': '3ca12dfaaf9c82da064d1698df79cda1', '1.4.1': 'b424be150a8e7d78701cbe7a439d9ebf'}
 
 
 class Checker:
@@ -161,7 +190,7 @@ def check_manifest(manifest, checker, label, release):
     checker.expect_equal(manifest['commit'], config['commit'], 'commit')
     checker.expect_equal(manifest['subsdk4_sha256'], config['subsdk4_sha256'], 'subsdk4_sha256')
     checker.expect_equal(manifest['game'],
-                         {'version': config['game_version'], 'main_build': '3ca12dfaaf9c82da'}, 'game')
+                         {'version': config['game_version'], 'main_build': BUILD_IDS[config['game_version']][:16]}, 'game')
     checker.expect_equal(manifest['hook_words'], config['hook_words'], 'hook_words')
     checker.check(isinstance(manifest['trampoline'], str) and 'B' in manifest['trampoline'], 'trampoline layout')
     checker.check(isinstance(manifest['notes'], str) and manifest['notes'], 'notes text')
@@ -211,7 +240,7 @@ def run_tool(src, release):
 def resolve_checks(src, manifest, checker, release):
     print('[resolver] every site resolves through syms/')
     config = mod_sites.RELEASES[release]
-    syms = mod_sites.Syms(src, config['game_version_key'])
+    syms = mod_sites.Syms(src, config['game_version_key'], config.get('syms', ()))
     for alias, (rhs, path) in sorted(syms.aliases.items()):
         try:
             module, symbol, addend, _ = syms.resolve(alias)
@@ -220,7 +249,7 @@ def resolve_checks(src, manifest, checker, release):
             continue
         checker.check(True, f'{alias} -> {symbol or "offset"} {addend:#x} ({module})')
     checker.expect_equal(syms.build_id('smo', config['game_version_key']),
-                         '3ca12dfaaf9c82da064d1698df79cda1', 'main build id 1.0.0')
+                         BUILD_IDS[config['game_version']], f'main build id {config["game_version"]}')
     checker.expect_equal(mod_sites.parse_int('0x4e0'), 0x4e0, 'parse_int hex')
 
 

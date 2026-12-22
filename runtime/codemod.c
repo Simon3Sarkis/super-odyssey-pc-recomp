@@ -37,9 +37,13 @@ static const CodeMod KNOWN[] = {
      "data/mods/smoo-plus/SR-1.0.0-recomp.json", CODEMOD_GAME_100_MAIN_BUILDID, "1.0.0", true},
     // Our mod for the recomp (branch recomp: the one above plus the gamemodes), one build for each game version
     {"SMOO-Plus for the recomp 1.0",
-     {0x19, 0xa6, 0x91, 0xd0, 0x24, 0xfa, 0xe0, 0x6d, 0x8a, 0x3c, 0x9e, 0x0c, 0x66, 0x96, 0xf1, 0xc3,
-      0x0a, 0xb3, 0xaf, 0x2d, 0x1c, 0x97, 0x18, 0x2b, 0xe5, 0xac, 0xc0, 0xa5, 0xf4, 0xa1, 0x7b, 0x22},
+     {0x79, 0xda, 0x1e, 0xce, 0x21, 0x9f, 0xd4, 0xcb, 0x49, 0x08, 0x3e, 0x21, 0xa5, 0x21, 0xe6, 0xd1,
+      0x22, 0x85, 0xd0, 0x62, 0xb9, 0xb2, 0x39, 0xd9, 0xe4, 0xeb, 0xc8, 0x0b, 0xc3, 0x7f, 0xa1, 0xbd},
      "data/mods/smoo-plus/recomp-1.0-game100.json", CODEMOD_GAME_100_MAIN_BUILDID, "1.0.0", true},
+    {"SMOO-Plus for the recomp 1.0 (game 1.4.1)",
+     {0x28, 0xa9, 0x7e, 0xf6, 0x9d, 0x67, 0x6f, 0xf4, 0x73, 0x33, 0x92, 0xfd, 0xd9, 0x7c, 0x75, 0x24,
+      0x20, 0x7b, 0x7b, 0x0a, 0x31, 0x81, 0x5f, 0x13, 0xba, 0x94, 0xae, 0xcd, 0xfc, 0xc5, 0x3a, 0xf0},
+     "data/mods/smoo-plus/recomp-1.0-game141.json", CODEMOD_GAME_141_MAIN_BUILDID, "1.4.1", true},
 };
 
 const CodeMod *codemod_known(const uint8_t sha256[32]) {
@@ -54,6 +58,36 @@ bool codemod_runs_on(const CodeMod *cm, int os) {
     // same offset in its page(s) as its source (64 KB on Windows, at least 16 KB on macOS), which the recomp fork's
     // LibHakkun picks; the official builds' random 4 KB-aligned aliases aren't.
     return os == CODEMOD_OS_LINUX || cm->alias64k;
+}
+
+// main's build id (the NSO's bytes 0x40..0x47, big endian: mods.c game_matches's).
+static bool main_build_id(const char *root, uint64_t *id) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s/extracted/exefs/main", root);
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    uint8_t h[0x48];
+    bool ok = fread(h, 1, sizeof h, f) == sizeof h && !memcmp(h, "NSO0", 4);
+    fclose(f);
+    if (!ok) return false;
+    uint64_t v = 0;
+    for (int i = 0; i < 8; i++) v = v << 8 | h[0x40 + i];
+    *id = v;
+    return true;
+}
+
+const CodeModPin *codemod_smoo_pin(const char *data_root) {
+    static const CodeModPin pins[] = {
+        {CODEMOD_GAME_100_MAIN_BUILDID, CODEMOD_SMOO_NAME, CODEMOD_SMOO_ZIP_URL, CODEMOD_SMOO_ZIP_SIZE,
+         CODEMOD_SMOO_ZIP_SHA256, CODEMOD_SMOO_SUBSDK4_SHA256, CODEMOD_SMOO_FOLDER},
+        {CODEMOD_GAME_141_MAIN_BUILDID, CODEMOD_SMOO141_NAME, CODEMOD_SMOO141_ZIP_URL, CODEMOD_SMOO141_ZIP_SIZE,
+         CODEMOD_SMOO141_ZIP_SHA256, CODEMOD_SMOO141_SUBSDK4_SHA256, CODEMOD_SMOO141_FOLDER},
+    };
+    uint64_t id;
+    if (data_root && main_build_id(data_root, &id))
+        for (size_t i = 0; i < sizeof pins / sizeof pins[0]; i++)
+            if (pins[i].game_buildid == id) return &pins[i];
+    return &pins[0];
 }
 
 #ifdef _WIN32  // (codemod_peek: only the Windows window asks, runtime/platform/windows_mem.c)
@@ -109,22 +143,6 @@ static int data_roots(char roots[][1024], int max) {
         root_add(roots, &n, max, named);
     }
     return n;
-}
-
-// main's build id (the NSO's bytes 0x40..0x47, big endian: mods.c game_matches's).
-static bool main_build_id(const char *root, uint64_t *id) {
-    char path[1100];
-    snprintf(path, sizeof path, "%s/extracted/exefs/main", root);
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-    uint8_t h[0x48];
-    bool ok = fread(h, 1, sizeof h, f) == sizeof h && !memcmp(h, "NSO0", 4);
-    fclose(f);
-    if (!ok) return false;
-    uint64_t v = 0;
-    for (int i = 0; i < 8; i++) v = v << 8 | h[0x40 + i];
-    *id = v;
-    return true;
 }
 
 // The mod's folder in settings.ini's mod_off: its id relative to mods/ ("<top>/romfs", the folder its romfs/ and exefs/
@@ -232,7 +250,7 @@ bool codemod_peek(void) {
         // The app's own copy (Settings > Online's download, runtime/mods.c): a known subsdk4 in its fixed folder. Its
         // window is the same as a mods/ copy's, and when one of them runs this is which one: the scan decides, later.
         char dl[1200];
-        snprintf(dl, sizeof dl, "%s/online/" CODEMOD_SMOO_FOLDER "/exefs/subsdk4", roots[i]);
+        snprintf(dl, sizeof dl, "%s/online/%s/exefs/subsdk4", roots[i], codemod_smoo_pin(roots[i])->folder);
         if (path_is_file(dl) && subsdk4_is_known(dl, game_id)) return true;
     }
     return false;

@@ -294,7 +294,7 @@ def assemble(text):
 class Syms:
     """syms/**/*.sym + config/VersionList.sym: names -> module/version/offset, aliases -> base + addend or offset."""
 
-    def __init__(self, src, version_key=GAME_VERSION_KEY):
+    def __init__(self, src, version_key=GAME_VERSION_KEY, extra=()):
         self.src = src
         self.version_key = version_key
         self.defs = {}          # name -> [(module, versions or None, offset or None, path)]
@@ -306,11 +306,12 @@ class Syms:
             for key, build in versions:
                 if key == self.version_key:
                     self.build_ids[(module, key)] = build
-        for directory, dirs, names in os.walk(os.path.join(src, 'syms')):
-            dirs.sort()
-            for name in sorted(names):
-                if name.endswith('.sym'):
-                    self._parse(os.path.join(directory, name))
+        for folder in ('syms', *extra):
+            for directory, dirs, names in os.walk(os.path.join(src, folder)):
+                dirs.sort()
+                for name in sorted(names):
+                    if name.endswith('.sym'):
+                        self._parse(os.path.join(directory, name))
 
     @staticmethod
     def clean(line):
@@ -510,12 +511,31 @@ def split_args(text):
     return args
 
 
+def drop_other_game(text, defines):
+    """Blank the branches of `#ifdef SMO_141` / `#ifndef SMO_141` this build doesn't compile (lines stay in place)."""
+    out, stack = [], []   # stack: True / False for a SMO_141 branch, None for any other #if
+    for line in text.split('\n'):
+        words = line.split('//')[0].replace('#', '# ', 1).split()
+        directive = words[1] if len(words) > 1 and words[0] == '#' else ''
+        if directive in ('if', 'ifdef', 'ifndef'):
+            ours = directive != 'if' and words[2:] == ['SMO_141']
+            stack.append((('SMO_141' in defines) == (directive == 'ifdef')) if ours else None)
+        elif directive == 'else' and stack[-1] is not None:
+            stack[-1] = not stack[-1]
+        elif directive == 'endif':
+            stack.pop()
+        out.append('' if False in stack else line)
+    return '\n'.join(out)
+
+
 class Source:
-    def __init__(self, path, rel):
+    def __init__(self, path, rel, defines=()):
         self.rel = rel
         with open(path, errors='replace') as f:
             raw = f.read()
         self.text = strip_comments(raw)
+        if 'SMO_141' in raw:
+            self.text = drop_other_game(self.text, defines)
         self._function_list = None
         self._function_starts = []
 
@@ -631,7 +651,7 @@ class Walker:
     def run(self):
         sources = list(self.files())
         for path, rel in sources:
-            source = Source(path, rel)
+            source = Source(path, rel, self.settings.get('defines', ()))
             for _, fn in source.functions():
                 self.defined.add(fn)
             current, uses = None, None
@@ -649,7 +669,7 @@ class Walker:
             if caller == 'hkMain':
                 self.boot_helpers.update(uses)   # install helpers hkMain calls unconditionally
         for path, rel in sources:
-            self.scan(Source(path, rel))
+            self.scan(Source(path, rel, self.settings.get('defines', ())))
         self.sites.sort(key=sort_key)
         self.self_writes.sort(key=lambda w: w['source'])
         return self
@@ -1149,8 +1169,8 @@ RELEASES = {
     # Our mod for the recomp (branch recomp): SR-1.0.0-recomp plus the gamemodes and the network fixes. Same LibHakkun.
     'recomp-1.0-game100': {
         'release': 'recomp-1.0-game100',
-        'commit': '499abceb9d2af0132d125008c2057d0b2c9e2ef2',
-        'subsdk4_sha256': '19a691d024fae06d8a3c9e0c6696f1c30ab3af2d1c97182be5acc0a5f4a17b22',
+        'commit': '635eb85764fd46fb57b3c604177c3f4e295d3728',
+        'subsdk4_sha256': '79da1ece219fd4cb49083e21a521e6d12285d062b9b239d9e4ebc80bc37fa1bd',
         'libhakkun': 'LibHakkun @ ee22cec1a5cbd243ff704209a5ea7d8fe5ce1257 (its sys/): 6c232a22 plus MapUtil.cpp\'s '
                      '64 KB-congruent alias address, config/config.cmake TRAMPOLINE_LEVEL 1',
         'hook_words': 1,
@@ -1159,6 +1179,24 @@ RELEASES = {
         'notes': RECOMP_NOTES,
         'game_version_key': '100',
         'game_version': '1.0.0',
+        'mod_variables': {},
+        'hook_syntax': 'static',
+        'replace_void_writes_ret': False,
+    },
+    'recomp-1.0-game141': {
+        'release': 'recomp-1.0-game141',
+        'commit': '635eb85764fd46fb57b3c604177c3f4e295d3728',
+        'subsdk4_sha256': '28a97ef69d676ff4733392fdd97c7524207b7b0a31815f13ba94aecdfcc53af0',
+        'libhakkun': 'LibHakkun @ ee22cec1a5cbd243ff704209a5ea7d8fe5ce1257 (its sys/): 6c232a22 plus MapUtil.cpp\'s '
+                     '64 KB-congruent alias address, config/config.cmake TRAMPOLINE_LEVEL 1',
+        'hook_words': 1,
+        'backup_words': 5,
+        'trampoline': SR_TRAMPOLINE,
+        'notes': RECOMP_NOTES,
+        'game_version_key': '130',
+        'game_version': '1.4.1',
+        'defines': ('SMO_141',),
+        'syms': ('syms141',),
         'mod_variables': {},
         'hook_syntax': 'static',
         'replace_void_writes_ret': False,
@@ -1179,7 +1217,7 @@ def main(argv=None):
     release = RELEASES[args.release]
     out = args.out or os.path.join(OUT_DIR, f'{args.release}.json')
 
-    syms = Syms(args.src, release['game_version_key'])
+    syms = Syms(args.src, release['game_version_key'], release.get('syms', ()))
     walker = Walker(args.src, syms, release).run()
 
     undefined = {kind: {name: ', '.join(f'{line} ({path})' for path, line in paths[:3]) for name, paths in calls}

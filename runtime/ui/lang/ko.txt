@@ -767,7 +767,7 @@ Remove the downloaded SMOO-Plus ||| 내려받은 SMOO-Plus 제거
 Removes the copy this app downloaded (not one in mods/). Turn Online multiplayer (SMOO-Plus) off and on again to download it again. ||| 이 앱이 내려받은 복사본을 제거합니다(mods/에 있는 것은 아님). 다시 내려받으려면 온라인 멀티플레이 (SMOO-Plus)를 껐다 켜세요.
 SMOO-Plus ||| SMOO-Plus
 Gives the game a network connection and runs SMOO-Plus's code (the copy the app downloads, or one in mods/), for online co-op. ||| 게임에 네트워크 연결을 주고 SMOO-Plus의 코드(이 앱이 내려받는 복사본 또는 mods/의 것)를 실행해 온라인 협동을 할 수 있게 합니다.
-It needs game 1.0.0, and these game files are another version, so it can't run. ||| 게임 1.0.0이 필요하지만 이 게임 파일은 다른 버전이라 실행할 수 없습니다.
+It is for another version of the game than these files, so it can't run. ||| 다른 버전의 게임용이라 이 게임 파일로는 실행할 수 없습니다.
 The game can't run this copy; the log says why. ||| 게임이 이 복사본을 실행할 수 없습니다. 로그에 이유가 있습니다.
 PC Settings	PC 설정
 All settings	모든 설정

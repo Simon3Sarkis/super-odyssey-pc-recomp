@@ -1,8 +1,8 @@
 {
  "mod": "SMOO-Plus",
  "release": "recomp-1.0-game100",
- "commit": "499abceb9d2af0132d125008c2057d0b2c9e2ef2",
- "subsdk4_sha256": "19a691d024fae06d8a3c9e0c6696f1c30ab3af2d1c97182be5acc0a5f4a17b22",
+ "commit": "635eb85764fd46fb57b3c604177c3f4e295d3728",
+ "subsdk4_sha256": "79da1ece219fd4cb49083e21a521e6d12285d062b9b239d9e4ebc80bc37fa1bd",
  "game": {
   "version": "1.0.0",
   "main_build": "3ca12dfaaf9c82da"
@@ -62,7 +62,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:124",
+   "source": "src/hooks/gameModeHooks.cpp:131",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -104,8 +104,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:159",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:174",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
   },
@@ -118,8 +118,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:155",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:170",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
   },
@@ -132,8 +132,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:166",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:186",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
   },
@@ -174,8 +174,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:175",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:195",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "alias": "R_ZN14PlayerFunction19initMarioModelActor",
    "symfile": "syms/redirects.sym"
@@ -189,8 +189,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:154",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:169",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
   },
@@ -264,7 +264,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/qolHooks.cpp:46",
+   "source": "src/hooks/qolHooks.cpp:48",
    "when": "always; installed by installQolHooks() in src/hooks/qolHooks.cpp:32",
    "backup": "trampoline",
    "alias": "R_ZN17AppearSwitchTimer4init",
@@ -279,8 +279,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:161",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:180",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
   },
@@ -293,8 +293,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:163",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:182",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
   },
@@ -307,7 +307,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:127",
+   "source": "src/hooks/gameModeHooks.cpp:134",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -321,8 +321,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:169",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:189",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
   },
@@ -335,7 +335,7 @@
    },
    "write": "replace",
    "words": 1,
-   "source": "src/hooks/modMenuHooks.cpp:92",
+   "source": "src/hooks/modMenuHooks.cpp:100",
    "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
    "backup": "none",
    "symfile": "syms/main.sym"
@@ -349,7 +349,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/modMenuHooks.cpp:89",
+   "source": "src/hooks/modMenuHooks.cpp:93",
    "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -363,7 +363,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/modMenuHooks.cpp:86",
+   "source": "src/hooks/modMenuHooks.cpp:90",
    "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -377,7 +377,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/modMenuHooks.cpp:83",
+   "source": "src/hooks/modMenuHooks.cpp:87",
    "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
    "backup": "trampoline",
    "alias": "R_ZN24StageSceneStatePauseMenuC1",
@@ -393,7 +393,7 @@
    },
    "write": "insn:mov w2 #5",
    "words": 1,
-   "source": "src/hooks/modMenuHooks.cpp:80",
+   "source": "src/hooks/modMenuHooks.cpp:83",
    "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
    "writes": [
     "0x528000a2"
@@ -410,7 +410,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:123",
+   "source": "src/hooks/gameModeHooks.cpp:130",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -424,7 +424,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:126",
+   "source": "src/hooks/gameModeHooks.cpp:133",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -438,7 +438,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/modMenuHooks.cpp:95",
+   "source": "src/hooks/modMenuHooks.cpp:104",
    "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -523,7 +523,7 @@
    },
    "write": "replace",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:122",
+   "source": "src/hooks/gameModeHooks.cpp:129",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
    "backup": "none",
    "symfile": "syms/main.sym"
@@ -537,7 +537,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/qolHooks.cpp:43",
+   "source": "src/hooks/qolHooks.cpp:44",
    "when": "always; installed by installQolHooks() in src/hooks/qolHooks.cpp:32",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -579,7 +579,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:129",
+   "source": "src/hooks/gameModeHooks.cpp:136",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -593,8 +593,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:156",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:171",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
   },
@@ -622,8 +622,8 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/syncHooks.cpp:172",
-   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:151",
+   "source": "src/hooks/syncHooks.cpp:192",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
   },
@@ -636,7 +636,7 @@
    },
    "write": "trampoline",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:128",
+   "source": "src/hooks/gameModeHooks.cpp:135",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
    "backup": "trampoline",
    "symfile": "syms/main.sym"
@@ -650,7 +650,7 @@
    },
    "write": "replace",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:130",
+   "source": "src/hooks/gameModeHooks.cpp:137",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
    "backup": "none",
    "symfile": "syms/main.sym"
@@ -664,7 +664,7 @@
    },
    "write": "bl",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:117",
+   "source": "src/hooks/gameModeHooks.cpp:123",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114"
   },
   {
@@ -676,7 +676,7 @@
    },
    "write": "bl",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:116",
+   "source": "src/hooks/gameModeHooks.cpp:122",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114"
   },
   {
@@ -688,7 +688,7 @@
    },
    "write": "bl",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:119",
+   "source": "src/hooks/gameModeHooks.cpp:125",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114"
   },
   {
@@ -700,7 +700,7 @@
    },
    "write": "bl",
    "words": 1,
-   "source": "src/hooks/gameModeHooks.cpp:118",
+   "source": "src/hooks/gameModeHooks.cpp:124",
    "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114"
   },
   {

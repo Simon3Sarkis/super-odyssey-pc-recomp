@@ -2483,8 +2483,8 @@ static void online_section(void) {
         else if (own)
             snprintf(which, sizeof which, tr("Your copy in mods/ runs instead (%s)."), own->code_name);
         else if (dl_state == MOD_CODE_NEEDS_GAME)
-            snprintf(which, sizeof which, "%s", tr("It needs game 1.0.0, and these game files are another version, so it "
-                                                   "can't run."));
+            snprintf(which, sizeof which, "%s", tr("It is for another version of the game than these files, so it can't "
+                                                   "run."));
         else if (codemod_state()->downloaded)
             snprintf(which, sizeof which, "%s", tr("The downloaded copy runs with the game's own code at this start."));
         else if (dl_state == MOD_CODE_ACTIVE || dl_state == MOD_CODE_NEEDS_ONLINE)
@@ -2493,7 +2493,7 @@ static void online_section(void) {
         else
             snprintf(which, sizeof which, "%s", tr("The game can't run this copy; the log says why."));
         // (its name and version: the release runtime/codemod.h pins, the only one the app installs)
-        snprintf(sdesc, sizeof sdesc, "%s %s\n\n%s", CODEMOD_SMOO_NAME ".", which, credit);
+        snprintf(sdesc, sizeof sdesc, "%s. %s\n\n%s", codemod_smoo_pin(rt_data_root())->name, which, credit);
     } else {
         snprintf(sdesc, sizeof sdesc, tr("Not downloaded yet. With Online multiplayer (SMOO-Plus) on, the game downloads it "
                                          "(about 4 MB); you can also put a release in mods/ yourself.\n\n%s"), credit);
@@ -2561,8 +2561,8 @@ static void tab_mods(float scale) {
                                   // (a code mod that reaches a server: the Online setting lets it, off as the vanilla Switch)
                                   m->on && !g_settings.online ? " It needs Online multiplayer (SMOO-Plus) on (Settings > Online) to reach a server." : "");
             } else if (m->code_state == MOD_CODE_NEEDS_GAME) {
-                k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs game 1.0.0, and these game files are "
-                              "another version, so it can't run.\n\n", m->code_name);
+                k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs game %s, and these game files are "
+                              "another version, so it can't run.\n\n", m->code_name, m->code_game);
             } else if (m->code_state == MOD_CODE_NEEDS_OS) {
                 k += snprintf(d + k, sizeof d - k, tr_fmt("A code mod: %s. This build of it can't run on %s (its memory "
                               "mapping needs Linux); the recomp fork's build of the same release can.\n\n"), m->code_name,

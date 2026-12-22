@@ -24,15 +24,33 @@
 #define CODEMOD_SMOO_ZIP_SHA256 "65012748f41becf4fabb6160f8eb9581e7667df3625706adc9d355a940f1c1b5"
 #define CODEMOD_SMOO_SUBSDK4_SHA256 "fe0c76d5cf54263e29f0d961a0afdd39735469fd60b25e15b83c0d452d49b59f"
 #define CODEMOD_SMOO_FOLDER "SMOO-Plus-SR-recomp"  // the zip's one folder: what the installed copy's folder is named
+// The same for players whose game files are 1.4.1: the mod's build for that version
+#define CODEMOD_SMOO141_NAME "SMOO-Plus for the recomp 1.0 (game 1.4.1)"
+#define CODEMOD_SMOO141_ZIP_URL                                                                                           \
+    "https://github.com/mitch030504/SMOO-Plus/releases/download/recomp-1.0/SMOO-Plus-recomp-1.0-game141.zip"
+#define CODEMOD_SMOO141_ZIP_SIZE 3671338ull
+#define CODEMOD_SMOO141_ZIP_SHA256 "5a828ac5172ff4a5d1d0f843b27cbdc17b994603eb9bcad87b4ad35a784512f5"
+#define CODEMOD_SMOO141_SUBSDK4_SHA256 "d96997db788b482b83e36c622e46c35b1dd474ef21c5fb78eaa4956949f52360"
+#define CODEMOD_SMOO141_FOLDER "SMOO-Plus-recomp-game141"
 
-// The game version a mod needs: main's build id, first 8 bytes. (1.0.0's)
+typedef struct {
+    uint64_t game_buildid;  // the game version it is for
+    const char *name, *zip_url;
+    uint64_t zip_size;
+    const char *zip_sha256, *subsdk4_sha256, *folder;
+} CodeModPin;
+// The one for the game files under this data root (1.0.0's when there are none, or of another version). Never NULL.
+const CodeModPin *codemod_smoo_pin(const char *data_root);
+
+// The game version a mod needs: main's build id, first 8 bytes.
 #define CODEMOD_GAME_100_MAIN_BUILDID 0x3ca12dfaaf9c82daull
+#define CODEMOD_GAME_141_MAIN_BUILDID 0xb424be150a8e7d78ull
 typedef struct {
     const char *name;      // for the menu and the log
     uint8_t sha256[32];    // of the whole NSO file (the release's subsdk4)
     const char *manifest;  // its live sites, the generator's --sites (data/mods/: another worker makes it), "" = none yet
-    uint64_t game_buildid;  // of main: CODEMOD_GAME_100_MAIN_BUILDID
-    const char *game_name;  // "1.0.0"
+    uint64_t game_buildid;  // of main: CODEMOD_GAME_*_MAIN_BUILDID
+    const char *game_name;  // "1.0.0", "1.4.1"
     bool alias64k;         // its LibHakkun picks RW aliases congruent to the source modulo 64 KB (Windows needs that; macOS'
                            // 16 KB pages accept those too)
 } CodeMod;

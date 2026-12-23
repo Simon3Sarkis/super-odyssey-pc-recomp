@@ -63,6 +63,12 @@ jobs:
         run: make deps-windows
       - name: Game code generator (make gen-helper)
         run: make gen-helper PY312=python
+      # (ziglang.org can be slow: 90 MB took over ten minutes, 2026-12-23. The script checks the hash of a kept file too)
+      - name: Cache the compiler download
+        uses: actions/cache@v4
+        with:
+          path: build/zig-dl
+          key: zig-dl-win-${{ hashFiles('tools/fetch_zig.sh') }}
       - name: Compiler for the setup (tools/fetch_zig.sh)
         run: tools/fetch_zig.sh
       - name: Upscaler runtimes (tools/fetch_upscalers.sh)

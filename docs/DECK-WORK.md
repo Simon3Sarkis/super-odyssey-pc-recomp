@@ -2,7 +2,7 @@
 
 What was measured and changed on 2026-12-22 and 2026-12-23, for version 1.6.0. The goals: go through all open pull requests and
 issues, and get at least 60 real FPS at 10 W on the Steam Deck through the whole game, without hitches. First on the Deck
-alone, then on Windows (RTX 4090 and an AMD 780M). The names in brackets (`c7_dock`) are test runs. The update makes every
+alone, then on Windows (RTX 4090, and the AMD graphics built into the Ryzen 9 9950X3D). The names in brackets (`c7_dock`) are test runs. The update makes every
 player rebuild the game code once.
 
 ## Windows (2026-12-23, RTX 4090)
@@ -40,7 +40,7 @@ Fresh install: 1,001 of 1,001 found at the second start. Not tested: NVIDIA on L
 ### AMD on Windows: crash at the start (fixed; only ever in this work, not in a release)
 
 Freeing a program's shader modules once its pipeline libraries are made (`prog_modules_drop`, 409 MB less on the Deck) is
-allowed by Vulkan and works on RADV and NVIDIA. AMD's Windows driver (780M, `ODYSSEY_GPU=1`) failed to link afterwards
+allowed by Vulkan and works on RADV and NVIDIA. AMD's Windows driver (`ODYSSEY_GPU=1`) failed to link afterwards
 (-1, -3, -13) and crashed in `amdvlk64.dll` 3 to 14 s after the start, 6 of 6 runs; it probably still reads them. With
 `ODYSSEY_KEEP_MODULES=1` 4 of 4 were fine, and 1.5.2 never did it. They are now freed only on the two drivers it was tried
 on (`g_vk.modules_free`, device.c); Intel, AMD on Windows and all others keep them. After that: 4 of 4 starts, Metro and

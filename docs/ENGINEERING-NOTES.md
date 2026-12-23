@@ -36,6 +36,9 @@ RTX 4090) or Steam Deck OLED unless it says otherwise. The code is MIT licensed:
   only animation (water, fog, a moving creature) is set apart from a real one by looking at the difference image.
 - Before a release, committed memory is compared kingdom by kingdom with the build before: the same growth in every
   kingdom means nothing new leaks (a leak once showed only there, not in RAM in use).
+- **AMD on Windows** is tested on the test PC's own second GPU (`ODYSSEY_GPU=1`): the graphics built into its Ryzen 9
+  9950X3D (RDNA 2, two compute units). Notes, comments and release notes before 1.6.0 call that chip a "Radeon 780M": the
+  name was wrong, the results are from the built-in one.
 - **The Vulkan validation layer**, as Dolphin and other emulators run it: what the spec doesn't allow works on one
   driver and crashes another. Intel UHD 620 crashed for weeks on a render target made without colour-attachment use
   (#163, #199) that NVIDIA drew into happily; the layer names that on any GPU. Run with `ODYSSEY_VK_VALIDATION=1` and

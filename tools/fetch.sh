@@ -15,8 +15,11 @@
 # CI keeps the verified downloads in its cache, so after one good run it doesn't download them at all.
 # --retry-all-errors makes 618 (and any status, reset or timeout) retryable. --connect-timeout 30: a stuck connect
 # fails and retries instead of hanging the build. --proto '=https': pinned sources over TLS only, redirects included.
+# --speed-limit / --speed-time: so does a transfer that stands still (under 10 KB/s for a minute: the Windows build stood
+# at the compiler's download for 11 minutes without a word, 2026-12-23).
 # curl 7.71+ for --retry-all-errors: Ubuntu 22.04's container has 7.81, macOS and MSYS2 newer.
-FETCH_CURL=(curl -fsSL --proto '=https' --retry 10 --retry-all-errors --retry-delay 60 --connect-timeout 30)
+FETCH_CURL=(curl -fsSL --proto '=https' --retry 10 --retry-all-errors --retry-delay 60 --connect-timeout 30
+            --speed-limit 10240 --speed-time 60)
 
 if command -v sha256sum >/dev/null 2>&1; then
     fetch_sha256() { sha256sum "$1" | cut -d' ' -f1; }

@@ -472,6 +472,19 @@ static int scan_own_off(void) {
     return g_fail ? 1 : 0;
 }
 
+// A code mod that can't run now (Online multiplayer off): its romfs/ belongs to its code and isn't used either
+static int scan_own_refused(void) {
+    CodeModState st;
+    ModFile *v = NULL;
+    const ModInfo *m = mods_count() == 1 ? mods_get(0) : NULL;
+    check(m && m->on && m->romfs && m->code_state == MOD_CODE_NEEDS_ONLINE, "a whole copy in mods/, on, and Online off");
+    check(!mods_codemod_scan(&st) && !st.mod, "its code doesn't run");
+    int n = mods_files(&v);
+    check(n == 0 && m && !m->applied, "and none of its files apply (%d)", n);
+    mods_files_free(v, n);
+    return g_fail ? 1 : 0;
+}
+
 #ifdef _WIN32
 // Windows: the scan case this program was started for (child_scan), run here and now - the process's first scan is
 // this one's. 0: its checks passed.
@@ -479,6 +492,7 @@ static int run_scan_case(const char *name) {
     static const struct { const char *name; int (*fn)(void); } cases[] = {
         {"download_only", scan_download_only}, {"switch_off", scan_switch_off},
         {"own_wins", scan_own_wins},           {"own_off", scan_own_off},
+        {"own_refused", scan_own_refused},
     };
     const char *root = getenv("SMOO_TEST_ROOT"), *online = getenv("SMOO_TEST_ONLINE"), *off = getenv("SMOO_TEST_MOD_OFF");
     int (*fn)(void) = NULL;
@@ -689,6 +703,13 @@ int main(void) {
         settings_set_mod_off("MySmoo/exefs", true);
         check(child_scan(scan_own_off, "own_off") == 0, "switched off, the downloaded copy runs (in a child)");
         settings_set_mod_off("MySmoo/exefs", false);
+        snprintf(mine, sizeof mine, "%s/mods/MySmoo/romfs/LayoutData", g_root);
+        mkdir_p(mine);
+        snprintf(mine, sizeof mine, "%s/mods/MySmoo/romfs/LayoutData/SpeedrunIcon.szs", g_root);
+        check(copy_file(sub, mine), "and with a romfs/ file (any bytes)");
+        g_online = false;
+        check(child_scan(scan_own_refused, "own_refused") == 0, "a code mod that can't run changes nothing (in a child)");
+        g_online = true;
     }
 
     // ---- 9. the unpacking with a bsdtar named by hand (ODYSSEY_BSDTAR, runtime/smoo_install.c's extractors), and the

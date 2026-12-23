@@ -29,7 +29,7 @@ enum { MOD_CODE_NONE, MOD_CODE_ACTIVE, MOD_CODE_NEEDS_GAME, MOD_CODE_NEEDS_OS, M
 // the log say why, in this OS's words)
 // MOD_CODE_NEEDS_ONLINE: a known code mod for these game files, with Online multiplayer (SMOO-Plus) off (settings.online,
 // settings_online): a code mod is for online play, so off the app is the vanilla one - as NEEDS_GAME, its code can't run
-// (and its romfs/ files still apply, as with every code mod that can't run)
+// (and its romfs/ files, made for that code, don't apply; the same for NEEDS_GAME and NEEDS_OS)
 // MOD_CODE_UNKNOWN: a code patch that isn't a known code mod: it can't be used (the log and the menu say so, as before)
 // MOD_CODE_OTHER: subsdk2, subsdk3, ... - only subsdk4 (LibHakkun) is supported
 

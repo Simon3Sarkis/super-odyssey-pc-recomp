@@ -488,41 +488,33 @@ static void scan_once(void) {
     pthread_mutex_unlock(&g_lock);
 }
 
-// The one code mod that runs at this start (runtime/codemod.h): its folder, the file, its hash and its name. The ones
-// that count are the code mods that run or would (ACTIVE, NEEDS_GAME, NEEDS_OS, NEEDS_ONLINE; on) - scan_once has marked
-// all of them code_blocked when more than one is on, and then none runs. The file was hashed once (scan_once: pick->sha256).
+// The one code mod that runs at this start (runtime/codemod.h): its folder, the file, its hash and its name. One that
+// can't run here (NEEDS_GAME, NEEDS_OS, NEEDS_ONLINE) doesn't keep another from running: an official build in mods/ on
+// Windows, beside the downloaded copy. With two that can, scan_once has marked both code_blocked, and none runs. The
+// file was hashed once (scan_once: pick->sha256).
 bool mods_codemod_scan(CodeModState *state) {
     scan_once();
     memset(state, 0, sizeof *state);
     const ModInfo *pick = NULL;
-    int on = 0;
     for (int i = 0; i < g_nmods; i++) {
         if (!g_mods[i].on || g_mods[i].code_blocked) continue;
-        if (g_mods[i].code_state == MOD_CODE_ACTIVE) on++;
-        else if (g_mods[i].code_state == MOD_CODE_NEEDS_GAME) {
-            on++;
+        if (g_mods[i].code_state == MOD_CODE_NEEDS_GAME) {
             LOG("[mods] %s is on, and its code mod is for game %s (these game files aren't): the game code stays the "
                 "vanilla library's\n", g_mods[i].name, g_mods[i].code_game);
         }
         else if (g_mods[i].code_state == MOD_CODE_NEEDS_OS) {
-            on++;
             LOG("[mods] %s is on, and its code mod can't run on %s (its memory mapping needs Linux; the recomp fork's "
                 "build of the same release can): the game code stays the vanilla library's\n", g_mods[i].name,
                 mods_code_os() == CODEMOD_OS_WINDOWS ? "Windows" : "macOS");
         }
         else if (g_mods[i].code_state == MOD_CODE_NEEDS_ONLINE) {
-            on++;
             LOG("[mods] %s is on, and its code mod needs Online multiplayer (SMOO-Plus) on (Settings > Online): the game "
                 "code stays the vanilla library's\n", g_mods[i].name);
         }
     }
-    if (on > 1) {  // (not with the other one on: one at a time, and only one runs; single_mod_rule says which)
-        LOG("[mods] %d code mods are on and only one can run: none of them will\n", on);
-        return false;
-    }
     for (int i = 0; i < g_nmods && !pick; i++)
         if (g_mods[i].on && !g_mods[i].code_blocked && g_mods[i].code_state == MOD_CODE_ACTIVE) pick = &g_mods[i];
-    if (on != 1 || !pick) return false;
+    if (!pick) return false;
     char path[1600];
     if (!code_file(pick->root, pick->id, "subsdk4", path, sizeof path)) return false;
     memcpy(state->sha256, pick->code_sha256, sizeof state->sha256);
@@ -622,7 +614,10 @@ int mods_files(ModFile **out) {
     for (int i = 0; i < g_nmods; i++) {
         ModInfo *m = &g_mods[i];
         m->replaced = m->added = m->shadowed = m->skipped = 0;
-        m->applied = m->on && m->romfs;
+        // (a known code mod that doesn't run: its files are made for its code)
+        bool refused = m->code_blocked || m->code_state == MOD_CODE_NEEDS_GAME || m->code_state == MOD_CODE_NEEDS_OS ||
+                       m->code_state == MOD_CODE_NEEDS_ONLINE;
+        m->applied = m->on && m->romfs && !refused;
         if (!m->applied) continue;
         char root[1400];
         snprintf(root, sizeof root, "%s/%s", m->root, m->id);

@@ -2605,8 +2605,7 @@ static void tab_mods(float scale) {
                               mods_code_os() == CODEMOD_OS_WINDOWS ? "Windows" : "macOS");
             } else if (m->code_state == MOD_CODE_NEEDS_ONLINE) {
                 k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs Online multiplayer (SMOO-Plus) on - Settings > "
-                              "Online - so its code doesn't run; the game code is the original's, and this mod's own files "
-                              "still apply.\n\n", m->code_name);
+                              "Online. Until then neither its code nor its files are used.\n\n", m->code_name);
             } else if (m->code_state == MOD_CODE_OTHER) {
                 k += snprintf(d + k, sizeof d - k, "A code mod, but not one this version can run (only subsdk4, as the "
                               "online mod's).\n\n");

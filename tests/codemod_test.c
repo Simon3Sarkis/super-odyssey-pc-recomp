@@ -2,7 +2,7 @@
 // mods/ in the console and the emulator layouts, its sha256 as the known mod's, its library's name and id, the single-mod
 // rule, and subsdk4's base (and the ones it can't have) from the modules' images - 1.0.0's own images give 0x7003800000
 // (codemod.h). Online multiplayer (SMOO-Plus) off: a known code mod is NEEDS_ONLINE and isn't loaded (a forked child, as
-// the mods scanner answers once per process), its romfs/ files still apply; on: ACTIVE, as before. The real runtime files
+// the mods scanner answers once per process) and its romfs/ files don't apply; on: ACTIVE, as before. The real runtime files
 // run; the app's parts they ask for (the data root, settings, the loader's two readers of an NSO's header, localization's
 // files, the library's id) are here. No game files. The release's files (read-only) are CODEMOD_RELEASE=<the Emulator
 // zip's SMOO-Plus/ folder>. CODEMOD_TEST_TWO=1: the single-mod rule alone (the mods scanner answers once per process).
@@ -211,8 +211,8 @@ static int copy_step(const char *op, const char *a, const char *b) {
 }
 
 // Online multiplayer (SMOO-Plus) off: a known code mod in mods/ isn't loaded - its state is NEEDS_ONLINE, so there is no
-// subsdk4 and the game code is the vanilla library's - and its romfs/ files still apply, as with the code mods that can't
-// run (mods.c mods_files: applied is a romfs/ mod's, whatever its code does). The mods scanner answers once per process,
+// subsdk4 and the game code is the vanilla library's - and its romfs/ files don't apply either: they are made for its code
+// (mods.c mods_files), so the game is the vanilla one. The mods scanner answers once per process,
 // so this runs in a forked child, before this process's own scan (with Online on: ACTIVE, as before).
 static int online_off_check(void) {
     int n = mods_count();
@@ -221,7 +221,7 @@ static int online_off_check(void) {
           "Online off: the known code mod (%s) is NEEDS_ONLINE, not ACTIVE", m ? m->code_name : "(no mod)");
     ModFile *v = NULL;
     int files = mods_files(&v);
-    check(m && m->applied && files > 0, "Online off: its %d romfs/ files still apply", files);
+    check(m && !m->applied && files == 0, "Online off: none of its romfs/ files apply (%d)", files);
     mods_files_free(v, files);
     CodeModState st;
     check(!mods_codemod_scan(&st) && !st.mod, "Online off: mods_codemod_scan finds no code mod to run");

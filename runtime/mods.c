@@ -482,8 +482,9 @@ static void scan_once(void) {
             else if (v[i].code_state == MOD_CODE_ACTIVE) state = v[i].on ? " (its code mod runs)" : " (its code mod is off)";
             else if (v[i].code) state = pf ? patches : " (its code patches can't be used)";
             char where[1300];
-            LOG("[mods] %s (%s): %s, %d files%s%s%s\n", v[i].name, mod_where(&v[i], where, sizeof where),
-                v[i].on ? "on" : "off", v[i].files, v[i].code_name[0] ? ", code mod " : "", v[i].code_name, state);
+            LOG("[mods] %s (%s): %s, %d files%s%s%s%s\n", v[i].name, mod_where(&v[i], where, sizeof where),
+                v[i].on ? "on" : "off", v[i].files, v[i].code_name[0] ? ", code mod " : "", v[i].code_name, state,
+                v[i].on && v[i].romfs && mods_refused(&v[i]) ? " - its files aren't used either" : "");
         }
     }
     pthread_mutex_unlock(&g_lock);
@@ -608,6 +609,11 @@ static int file_cmp(const void *a, const void *b) {
     return c ? c : x->mod - y->mod;
 }
 
+bool mods_refused(const ModInfo *m) {
+    return m->code_blocked || m->code_state == MOD_CODE_NEEDS_GAME || m->code_state == MOD_CODE_NEEDS_OS ||
+           m->code_state == MOD_CODE_NEEDS_ONLINE;
+}
+
 int mods_files(ModFile **out) {
     scan_once();
     ModFile *v = NULL;
@@ -615,10 +621,7 @@ int mods_files(ModFile **out) {
     for (int i = 0; i < g_nmods; i++) {
         ModInfo *m = &g_mods[i];
         m->replaced = m->added = m->shadowed = m->skipped = 0;
-        // (a known code mod that doesn't run: its files are made for its code)
-        bool refused = m->code_blocked || m->code_state == MOD_CODE_NEEDS_GAME || m->code_state == MOD_CODE_NEEDS_OS ||
-                       m->code_state == MOD_CODE_NEEDS_ONLINE;
-        m->applied = m->on && m->romfs && !refused;
+        m->applied = m->on && m->romfs && !mods_refused(m);  // (its files are made for its code)
         if (!m->applied) continue;
         char root[1400];
         snprintf(root, sizeof root, "%s/%s", m->root, m->id);

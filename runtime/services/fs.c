@@ -22,7 +22,7 @@
 #define FS_NOT_EMPTY MAKE_RESULT(2, 8)
 #define FS_INVALID_HANDLE 0xE401  // (runtime/kernel.c R_INVALID_HANDLE: ipc.c's answer for a handle that isn't one)
 
-const char *g_save_dir;  // the save files' folder, chosen once per start (save_dir)
+static const char *g_save_dir;  // the save files' folder, chosen once per start (fs_save_dir)
 static int romfs_fd = -1;
 
 // ------------------------------------------------------------------ RomFS file index (offset -> path)
@@ -979,7 +979,7 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
 // The save files' folder: save/, or another profile's, save/profile-<n>/ (Save profile, #312; inside save/, so that what
 // backs that folder up - the RecompLauncher, a player - has them all). Chosen at the first use and kept until the
 // game starts again: a profile picked while playing must not take the running game's next autosave.
-static const char *save_dir(void) {
+const char *fs_save_dir(void) {
     static char profile[32];
     if (g_save_dir) return g_save_dir;
     const char *e = getenv("ODYSSEY_SAVE_DIR");  // (test runs use a scratch copy)
@@ -992,7 +992,7 @@ static const char *save_dir(void) {
 
 static Service *open_host_fs(const char *sub) {
     HostFs *fs = calloc(1, sizeof *fs);
-    snprintf(fs->root, sizeof fs->root, "%s/%s", save_dir(), sub);
+    snprintf(fs->root, sizeof fs->root, "%s/%s", fs_save_dir(), sub);
     char cmd[1200];
     snprintf(cmd, sizeof cmd, "%s", fs->root);
     for (char *q = cmd + 1; *q; q++)

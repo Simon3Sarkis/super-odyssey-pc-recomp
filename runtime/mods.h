@@ -88,6 +88,9 @@ int mods_applied(void);            // mods in use at this start (the crash notic
 bool mods_dir_url(char *out, size_t cap);  // file:// URL of mods/ (made if missing): the menu's "Open mods folder"
 // fs.c: the switched-on mods' files, sorted by path (case-insensitive), one per path - from the first mod in the list
 // that has it. mods_find looks one up; mods_tally counts what became of it (MOD_*) for the menu.
+// A known code mod that can't run here (another code mod on, another game version, this OS, Online off): neither its code
+// nor its files are used
+bool mods_refused(const ModInfo *m);
 int mods_files(ModFile **out);
 ModFile *mods_find(ModFile *v, int n, const char *rel);
 void mods_tally(int mod, int what);

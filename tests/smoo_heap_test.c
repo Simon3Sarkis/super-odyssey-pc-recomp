@@ -15,7 +15,8 @@ static int live, fails;
 
 uint64_t plat_now_ns(void) { return now_ns; }
 bool bsd_offline(uint64_t *n) { *n = connects; return offline; }
-bool loader_main_is_v141(void) { return false; }
+static bool v141;
+bool loader_main_is_v141(void) { return v141; }
 void rt_log(const char *f, ...) { (void)f; }
 
 static uint64_t mod[512] __attribute__((aligned(64)));
@@ -60,16 +61,18 @@ static void check(const char *what, int got, int want) {
 static uint64_t v_player;
 static void *other_thread(void *a) { (void)a; make(heap_mod, v_player); return NULL; }
 
-int main(void) {
+int main(int argc, char **argv) {
+    v141 = argc > 1 && !strcmp(argv[1], "1.4.1");
     module.base = (uint64_t)(uintptr_t)mod, module.size = sizeof mod;
     heap_mod[5] = (uint64_t)(uintptr_t)"SMOOPlusHeap", heap_game[5] = (uint64_t)(uintptr_t)"SceneHeap";
     v_player = class_make(0, "9PlayerInf");
+    uint64_t v_tag = class_make(4, "6TagInf");
     uint64_t v_cap = class_make(1, "10HackCapInf"), v_connect = class_make(2, "13PlayerConnect"), v_other = class_make(3, "10PuppetInfo");
     smoo_heap_boot();
     if (!o_alloc || !o_free) { puts("FAIL: no overrides"); return 1; }
 
     // Not connected: ten minutes at 60 steps a second, a packet each, none freed by the mod
-    for (int i = 0; i < 36000; i++) { make(heap_mod, i % 4 ? v_player : v_cap); now_ns += 16666667; }
+    for (int i = 0; i < 36000; i++) { make(heap_mod, i % 4 == 0 ? v_cap : i % 4 == 1 ? v_tag : v_player); now_ns += 16666667; }
     check("not connected, 10 minutes of packets: still allocated (about a second's)", live <= 64 && live >= 55, 1);
 
     // Other things the mod allocates meanwhile stay, whatever their age

@@ -21,8 +21,8 @@
 #include "../rt.h"
 #include "../services/bsd_state.h"
 
-#define TRY_ALLOC 0x700074077cull  // sead::ExpHeap::tryAlloc(this, size, alignment), main 1.0.0 (the mod's only version)
-#define HEAP_FREE 0x70007413f0ull  // sead::ExpHeap::free(this, void *)
+#define TRY_ALLOC (loader_main_is_v141() ? 0x7000951dc0ull : 0x700074077cull)  // sead::ExpHeap::tryAlloc(this, size, alignment)
+#define HEAP_FREE (loader_main_is_v141() ? 0x7000952950ull : 0x70007413f0ull)  // sead::ExpHeap::free(this, void *)
 #define AGE_NS 1000000000ull
 
 typedef struct { uint64_t at, when, connects; pthread_t thread; } Block;
@@ -53,7 +53,8 @@ static const char *class_of(const Module *m, uint64_t object) {
 
 static bool sent_packet(const Module *m, uint64_t object) {
     static const char *const k_sent[] = {"9PlayerInf", "10HackCapInf", "7GameInf", "10CostumeInf", "10CaptureInf",
-        "12ShineCollect", "18CoinCollectCollect", "13CheckpointGet", "11MoonRockHit", "9GameStart"};
+        "12ShineCollect", "18CoinCollectCollect", "13CheckpointGet", "11MoonRockHit", "9GameStart",
+        "6TagInf"};  // (recomp-1.0's game modes)
     const char *name = class_of(m, object);
     for (unsigned i = 0; name && i < sizeof k_sent / sizeof *k_sent; i++)
         if (!strncmp(name, k_sent[i], strlen(k_sent[i]) + 1)) return true;
@@ -117,7 +118,7 @@ static void heap_free(Cpu *c) {
 RT_ON_RESET(smoo_heap_reset) { g_n = 0; }
 
 void smoo_heap_boot(void) {
-    if (g_try_alloc || !loader_module("subsdk4") || loader_main_is_v141()) return;
+    if (g_try_alloc || !loader_module("subsdk4")) return;
     const char *leak = getenv("ODYSSEY_SMOO_LEAK");
     if (leak && atoi(leak)) return;
     GuestFn alloc = dispatch_lookup(TRY_ALLOC);

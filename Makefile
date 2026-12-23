@@ -433,6 +433,7 @@ $(SMOO_HEAP_TEST): tests/smoo_heap_test.c runtime/hle/smoo_heap.c runtime/servic
 .PHONY: test-smoo-heap
 test-smoo-heap: $(SMOO_HEAP_TEST)
 	$(SMOO_HEAP_TEST)
+	$(SMOO_HEAP_TEST) 1.4.1
 
 # ssl's IPC trace (runtime/services/ssl.c, ODYSSEY_SSL_TRACE): tests/ssl_trace_test.c drives ISslService, ISslContext
 # and ISslConnection directly - the objects, what the commands set, the trace stub's handshake error, and (in a forked
@@ -705,9 +706,10 @@ endif
 # zip (no network), checks the pinned SHA-256s, a damaged or cut-short zip and an unpacked copy that isn't the release's
 # (refused, nothing half-installed, the installed copy untouched), and what the mods scan makes of the copy with the
 # switch on, with it off, and with a copy in mods/ winning over it. SMOO_ZIP=<the release's zip> (read-only): the mod's
-# GitHub release's zip for game 1.0.0. The real runtime files run; the app's parts they ask for are in the
+# GitHub release's zip for game 1.0.0; SMOO_ZIP141: the one for 1.4.1 (optional). The real runtime files run; the app's parts they ask for are in the
 # test, and the unpacking runs bsdtar (Windows: the system's own tar.exe, which is the one the app's extractor names).
 SMOO_ZIP ?=
+SMOO_ZIP141 ?=
 # Windows builds and runs these as test-win-native does (WIN_CC, WIN_TEST_RUN, WIN_TEST_LIBS: the build's own clang
 # and UCRT64 libs on a Windows host). WinHTTP is the transport there, and the unpacking is the system's
 # C:\Windows\System32\tar.exe - not one found on the PATH, this shell's being MSYS2's.
@@ -744,7 +746,7 @@ $(DOWNLOAD_HTTPS_TEST): tests/download_https_test.c runtime/updater.c runtime/do
 .PHONY: test-smoo-install
 test-smoo-install: $(SMOO_INSTALL_TEST) $(DOWNLOAD_HTTPS_TEST)
 	@test -n "$(SMOO_ZIP)" || test -n "$$SMOO_TEST_ZIP" || { echo "test-smoo-install: SMOO_ZIP=<the SMOO-Plus release's zip>"; exit 2; }
-	SMOO_TEST_ZIP="$${SMOO_TEST_ZIP:-$(SMOO_ZIP)}" $(SMOO_TEST_RUN) $(SMOO_INSTALL_TEST)
+	SMOO_TEST_ZIP="$${SMOO_TEST_ZIP:-$(SMOO_ZIP)}" SMOO_TEST_ZIP141="$${SMOO_TEST_ZIP141:-$(SMOO_ZIP141)}" $(SMOO_TEST_RUN) $(SMOO_INSTALL_TEST)
 	$(SMOO_TEST_RUN) $(DOWNLOAD_HTTPS_TEST)
 
 $(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc runtime/platform/app.manifest docs/icon/icon.ico

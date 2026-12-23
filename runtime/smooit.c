@@ -505,11 +505,9 @@ const char *swkbd_smoo_prefill(const char *header, const char *server, char *buf
 static FILE *mod_file(const char *sd, const char *name, const char *mode) {
     char path[1200];
     if (snprintf(path, sizeof path, "%s/SMOO-Plus/%s", sd, name) >= (int)sizeof path) return NULL;
-    if (mode[0] == 'w') {
-        mkdir(sd, 0755);
-        char *slash = strrchr(path, '/');
-        *slash = 0, mkdir(path, 0755), *slash = '/';
-    }
+    if (mode[0] == 'w')  // (every folder on the way: a new save profile has none yet)
+        for (char *q = path + 1; *q; q++)
+            if (*q == '/' || *q == '\\') { char was = *q; *q = 0, mkdir(path, 0755), *q = was; }
     return fopen(path, mode);
 }
 bool smooit_mod_server(const char *sd, const char *server) {

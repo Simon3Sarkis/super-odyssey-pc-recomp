@@ -90,7 +90,8 @@ jobs:
         run: |
           ZIP="$(cygpath -m "$RUNNER_TEMP")/smoo-plus.zip"
           tools/fetch_smoo_zip.sh "$ZIP"
-          make test-smoo-install SMOO_ZIP="$ZIP"
+          tools/fetch_smoo_zip.sh "${ZIP%.zip}-141.zip" 141
+          make test-smoo-install SMOO_ZIP="$ZIP" SMOO_ZIP141="${ZIP%.zip}-141.zip"
       - name: Package (make dist)
         run: make -j4 dist
       - name: Contents

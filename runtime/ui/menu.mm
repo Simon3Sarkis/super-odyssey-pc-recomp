@@ -2392,8 +2392,12 @@ static void online_server_rows(void) {
     else if (status[0]) snprintf(extra, sizeof extra, "\n\n%s", status);
     char desc[1400];
     snprintf(desc, sizeof desc,
-             "The list comes from smoo.it. The game joins the server you pick from its next start. The mod's own menu "
-             "(pause menu -> the mod's settings) can switch while you play.%s%s",
+             "The list comes from smoo.it. %s%s%s",
+             !codemod_state()->mod || codemod_state()->mod->reads_server
+                 ? "The game joins the server you pick from its next start. The mod's own menu (pause menu -> the mod's "
+                   "settings) can switch while you play; what you choose there stays until you pick another server here."
+                 : "This build of the mod asks for the server in the game: its keyboard is filled in with your pick. To "
+                   "change it later, use the mod's own menu (pause menu -> the mod's settings).",
              cur[0] && sel == 0 ? "\n\nThe server saved now isn't in the list." : "", extra);
     int choice = sel;
     opt_next_dropdown();
@@ -2613,6 +2617,8 @@ static void tab_mods(float scale) {
                 k += snprintf(d + k, sizeof d - k, "A code mod this version doesn't know: its code can't be used, and "
                               "the game code is recompiled from the original game on your PC.\n\n");
             }
+            if (m->on && m->romfs && mods_refused(m) && m->code_state != MOD_CODE_NEEDS_ONLINE)  // (that text says it)
+                k += snprintf(d + k, sizeof d - k, "%s\n\n", tr("Its files aren't used either."));
         }
         int pfiles = 0, pmine = 0, papplied = m->code ? code_patches_applied(m->id) : 0;
         if (m->code && !code) code_patches_count(m->id, &pfiles, &pmine);
@@ -2748,7 +2754,8 @@ static void tab_system(float scale) {
                        "Each profile has its own save files, with all of the game's save slots: one per player, or one for "
                        "playing with mods. Profile 1 has the saves from before. Settings are the same for all. Applies the "
                        "next time the game starts."))
-            g_settings.save_profile = v + 1, settings_save();
+            // (each profile's online mod keeps a server of its own: it is given the picked one again)
+            g_settings.save_profile = v + 1, g_settings.smoo_server_used[0] = 0, settings_save();
     }
 
     opt_section("Language");

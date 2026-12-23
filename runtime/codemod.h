@@ -51,6 +51,7 @@ typedef struct {
     const char *game_name;  // "1.0.0", "1.4.1"
     bool alias64k;         // its LibHakkun picks RW aliases congruent to the source modulo 64 KB (Windows needs that; macOS'
                            // 16 KB pages accept those too)
+    bool reads_server;     // it takes the server picked in Settings from SMOO-Plus/Server.txt (main.c give_mod_server)
 } CodeMod;
 
 const CodeMod *codemod_known(const uint8_t sha256[32]);  // NULL: not a known code mod

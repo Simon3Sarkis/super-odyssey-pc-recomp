@@ -473,6 +473,20 @@ static int scan_own_off(void) {
 }
 
 // A code mod that can't run now (Online multiplayer off): its romfs/ belongs to its code and isn't used either
+// Game 1.4.1 with a copy for 1.0.0 still switched on in mods/: that one is left out whole, and the download runs
+static int scan_old_beside(void) {
+    CodeModState st;
+    ModFile *v = NULL;
+    const ModInfo *m = mods_count() == 1 ? mods_get(0) : NULL;
+    check(m && m->on && m->romfs && m->code_state == MOD_CODE_NEEDS_GAME, "a copy for 1.0.0 in mods/, on, with 1.4.1's game files");
+    check(mods_codemod_scan(&st) && st.downloaded && st.mod && !strcmp(st.mod->name, CODEMOD_SMOO141_NAME),
+          "the downloaded copy for 1.4.1 runs (%s)", st.mod ? st.mod->name : "none");
+    int n = mods_files(&v), mine = 0;
+    for (int i = 0; i < n; i++) mine += strstr(v[i].host, "/mods/") != NULL;
+    check(n == 16 && !mine && m && !m->applied, "with its own files only (%d, %d of the refused mod's)", n, mine);
+    mods_files_free(v, n);
+    return g_fail ? 1 : 0;
+}
 static int scan_own_refused(void) {
     CodeModState st;
     ModFile *v = NULL;
@@ -492,7 +506,7 @@ static int run_scan_case(const char *name) {
     static const struct { const char *name; int (*fn)(void); } cases[] = {
         {"download_only", scan_download_only}, {"switch_off", scan_switch_off},
         {"own_wins", scan_own_wins},           {"own_off", scan_own_off},
-        {"own_refused", scan_own_refused},
+        {"own_refused", scan_own_refused}, {"old_beside", scan_old_beside},
     };
     const char *root = getenv("SMOO_TEST_ROOT"), *online = getenv("SMOO_TEST_ONLINE"), *off = getenv("SMOO_TEST_MOD_OFF");
     int (*fn)(void) = NULL;
@@ -716,6 +730,36 @@ int main(void) {
         wait_install();
         smoo_install_status(&st);
         check(st.state == SMOO_INSTALL_READY && smoo_install_installed(g_root), "installed (state %d)", st.state);
+    }
+
+    // ---- 7b. 1.4.1's zip (SMOO_ZIP141), for the 1.4.1 game files of 6b, and a copy for 1.0.0 beside it
+    const char *zip141 = getenv("SMOO_TEST_ZIP141");
+    if (!zip141 || !*zip141) printf("  skip 1.4.1's zip: no SMOO_ZIP141\n");
+    else {
+        SmooInstallStatus st;
+        char root[700], keep[400], why[256], p[900];
+        snprintf(root, sizeof root, "%s/game141", g_out);
+        check(smoo_install_local(root, zip141), "smoo_install_local with 1.4.1's zip");
+        wait_install();
+        smoo_install_status(&st);
+        check(st.state == SMOO_INSTALL_READY && smoo_install_installed(root), "installed (state %d%s%s)", st.state,
+              st.error[0] ? ", " : "", st.error);
+        check(!smoo_install_check_zip(codemod_smoo_pin(g_root), zip141, why, sizeof why), "for 1.0.0 it is refused: %s", why);
+        snprintf(p, sizeof p, "%s/mods/Old/exefs", root);
+        mkdir_p(p);
+        snprintf(p, sizeof p, "%s/mods/Old/exefs/subsdk4", root);
+        check(copy_file(sub, p), "a copy for 1.0.0 in its mods/");
+        snprintf(p, sizeof p, "%s/mods/Old/romfs/LayoutData", root);
+        mkdir_p(p);
+        snprintf(p, sizeof p, "%s/mods/Old/romfs/LayoutData/SpeedrunIcon.szs", root);
+        check(copy_file(sub, p), "with a romfs/ file (any bytes)");
+        g_online = true;
+        snprintf(keep, sizeof keep, "%s", g_root);
+        snprintf(g_root, sizeof g_root, "%s", root);
+        check(chdir(root) == 0, "chdir %s (mods/ is looked for there)", root);
+        check(child_scan(scan_old_beside, "old_beside") == 0, "an old copy beside 1.4.1's download (in a child)");
+        snprintf(g_root, sizeof g_root, "%s", keep);
+        check(chdir(g_root) == 0, "and back");
     }
 
     // ---- 8. what the game's scan makes of it: with the switch on, with it off, and a copy in mods/ (each in a child:

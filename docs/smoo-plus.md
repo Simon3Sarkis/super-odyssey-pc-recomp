@@ -42,7 +42,10 @@ is instant. **Remove the downloaded SMOO-Plus** deletes it.
 A SMOO-Plus release in `mods/` still works, for a build this port doesn't download - and it **wins** over the downloaded
 copy: while it is switched on in **Mods**, the app's own copy isn't used. Put the release's folder in `mods/`
 (Mods > Open mods folder), so its code is `mods/<folder>/exefs/subsdk4`, switch it on in **Mods**, and turn **Online
-multiplayer (SMOO-Plus)** on. The known builds (others are refused, with the reason in the Mods tab):
+multiplayer (SMOO-Plus)** on. A known build that can't run here - another game version, this system, Online off, a second one
+switched on - is left out whole: neither its code nor its files are used, so keep other mods in folders of their own. A build
+this version doesn't know has its code refused, but its files still apply: switch it off to play with the downloaded copy.
+The known builds:
 
 | Build | Windows | Linux | macOS |
 |---|---|---|---|
@@ -79,17 +82,20 @@ addresses, which Windows requires and macOS' 16 KB pages accept.
   reserved at the highest free 16 MB below 0xF00000000 - and when there is none, the mod doesn't run that boot (the
   reason is in the log) and the game starts without it.
 - **The server** (`runtime/main.c` `give_mod_server`, `runtime/smooit.c`): the menu's pick goes to the mod once, as
-  `<save>/sdcard/SMOO-Plus/Server.txt`, and smoo.it's list as `ServerList.txt` there (one you wrote yourself is kept).
+  `<save>/sdcard/SMOO-Plus/Server.txt`, and smoo.it's list as `ServerList.txt` there (one you wrote yourself is kept). `<save>`
+  is the save profile's folder; a change of profile gives the pick once more. Only recomp-1.0 reads `Server.txt`: an older
+  build in `mods/` asks in the game, with the pick filled in.
 - **The network** (`runtime/services/bsd.c`, `sfdnsres.c`): the Switch's socket and DNS services on the host's sockets,
   only while the setting is on (`nn::nifm` reports no network otherwise, as a Switch without a connection).
 - **Without a server** (`runtime/hle/smoo_heap.c`, #288): the mod makes a packet of where Mario is every step and
   never frees it while it isn't connected, which filled its 512 KB heap in about a minute of play. The runtime frees
-  those packets; its test is `make test-smoo-heap`, and `ODYSSEY_SMOO_LEAK=1` leaves the mod as it is.
+  those packets on both game versions (recomp-1.0 no longer needs it: two minutes of walking with `ODYSSEY_SMOO_LEAK=1` and no
+  server were fine on 1.4.1); its test is `make test-smoo-heap`, and `ODYSSEY_SMOO_LEAK=1` leaves the mod as it is.
 - **"Restart game"** closes the sockets, stops the mod with the game and loads it again.
 
 ## Testing
 
-`make test-smoo-install SMOO_ZIP=<the release's zip>` (the download is checked and unpacked from a local zip copy: a
+`make test-smoo-install SMOO_ZIP=<the release's zip for 1.0.0> SMOO_ZIP141=<the one for 1.4.1>` (the download is checked and unpacked from a local zip copy: a
 corrupted zip and a wrong `subsdk4` are refused, no half-installed folder, and the scan's answer with the switch on, off,
 and a copy in `mods/` winning), `make test-bsd`, `test-codemod`, `test-codemod-os`, `test-codemod-sites`,
 `test-hle-funcs`, `test-smooit`, `test-smoo-heap`,
@@ -98,12 +104,15 @@ on a local server: `tools/smoo/sync_test.sh` (checkpoint sync between them; the 
 `tools/smoo/modlog.py`). Dev switches: `ODYSSEY_ONLINE=0/1` (this run's setting), `ODYSSEY_SMOO_SERVER=host:port`,
 `ODYSSEY_PLAYER_NAME`, `ODYSSEY_TRACE_IPC=1`.
 
-Tested: Linux (Radeon RX 9070 XT, RADV) and Windows under Proton-GE: two clients on a local server and on smoo.it,
+Tested: Linux (Radeon RX 9070 XT, RADV) and Windows under Proton-GE, with SR-1.0.0: two clients on a local server and on smoo.it,
 Windows + Linux together, checkpoints and regional coins, kingdom changes, Restart game, a server going away and coming
 back. Clients with different display settings play together: 120 FPS + 21:9 + 2x resolution against 60 FPS + 16:9 +
 handheld + 50% (and swapped), 4:3 - sync, name tags on the right Mario, the mod's menus, and the other player's Mario
 moving smoothly at 60 and 120 FPS (the in-between draws included). The Windows-specific runtime parts also run natively
 on Windows in CI (`make test-win-native`), as do the SMOO-Plus installer and its WinHTTP download, with Windows' own
 `tar.exe` for the unpacking (`make test-smoo-install`). macOS: built and its memory code tested on GitHub's Apple
-Silicon CI (`make test-mac-native`); not yet played on a Mac. Not yet: a Windows PC's own play-test, frame generation
+Silicon CI (`make test-mac-native`); not yet played on a Mac. A Windows PC (RTX 4090, 2026-12-23) with recomp-1.0 on 1.0.0
+and 1.4.1: the download, a server by address and by name on this PC, a second player's Mario and name tag (made up by the
+test server), Metro to Sand, the server going away, a second save profile, and each of the three game modes started once.
+Not yet: two real games together with recomp-1.0 on Windows, frame generation
 (Windows only; it can't be judged under Proton), a Steam Deck, playing with Switch or emulator players.

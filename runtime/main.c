@@ -208,12 +208,13 @@ void codemod_off(void) {
 
 // The server picked in the menu, and smoo.it's list, for the online mod about to run (runtime/smooit.h)
 static void give_mod_server(void) {
-    extern const char *g_save_dir;  // services/fs.c
-    const char *save = getenv("ODYSSEY_SAVE_DIR"), *server = settings_smoo_server();
+    extern const char *fs_save_dir(void);  // services/fs.c: the save profile's
+    const char *server = settings_smoo_server();
     char sd[1100];
-    snprintf(sd, sizeof sd, "%s/sdcard", save ? save : g_save_dir);
+    snprintf(sd, sizeof sd, "%s/sdcard", fs_save_dir());
     SmooServer list[SMOOIT_MAX_SERVERS];
     smooit_mod_list(sd, list, smooit_list(list, SMOOIT_MAX_SERVERS));
+    if (!codemod_state()->mod->reads_server) return;  // (an older build: its keyboard is filled in with the pick, hle/swkbd.c)
     bool picked = server == g_settings.smoo_server;  // (else ODYSSEY_SMOO_SERVER, for this start only)
     if (!server[0] || (picked && !strcmp(server, g_settings.smoo_server_used))) return;
     if (!smooit_mod_server(sd, server)) {

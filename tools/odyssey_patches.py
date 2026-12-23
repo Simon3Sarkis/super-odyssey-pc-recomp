@@ -241,6 +241,7 @@ HLE_141 = {
     # the mouse camera without a stick's limit (runtime/hle/input.c); 1.4.1 had none, so the mouse was the right stick
     # there, capped at full tilt (#11). ProjectCameraInput's vtable slot 0, a branch to calcCameraMoveInput (0x70005172b0)
     0x70000c1310: '_ZNK18ProjectCameraInput14calcInputStickEPN4sead7Vector2IfEE',
+    0x700067d9d0: '_ZN2al17HitSensorDirector7executeEv',  # (vtable; the same code and layout: odyssey_hitsensor.c)
 }
 
 # main's build -> its patches (gen.py; other modules and builds are lifted unpatched)
@@ -254,11 +255,19 @@ ORIGINAL_WRAPPERS_BY_BUILD = {
         0x7000aeee10: 'odyssey_coop_find_glyph',
         0x70001ee25c: 'odyssey_coop_set_tutorial',
         0x70008b3820: 'odyssey_coop_set_pane',
+        # al::ByamlWriterStringTable::tryAdd / calcIndex: the autosave's stutter (runtime/hle/odyssey_save.c)
+        0x7000a32c94: 'odyssey_save_try_add',
+        0x7000a32e9c: 'odyssey_save_calc_index',
+        # rs::isTriggerDemoCancel: "Skip arrival flights" (runtime/hle/odyssey_arrival.c)
+        0x7000551a9c: 'odyssey_demo_cancel',
     },
     ODYSSEY_141_BUILD: {
         0x70008e2b6c: 'odyssey_coop_find_glyph',
         0x70001cd6e0: 'odyssey_coop_set_tutorial',
         0x70006314e0: 'odyssey_coop_set_pane',
+        0x70007b9a30: 'odyssey_save_try_add',
+        0x70007b9bc0: 'odyssey_save_calc_index',
+        0x70004f5e20: 'odyssey_demo_cancel',
     },
 }
 

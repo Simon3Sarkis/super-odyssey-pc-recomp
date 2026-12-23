@@ -127,6 +127,7 @@ static int curl_transfer(const char *url, const char *out, bool api, uint64_t to
     if (limit) {
         snprintf(max_size, sizeof max_size, "%llu", (unsigned long long)limit);
         argv[n++] = "--max-filesize", argv[n++] = max_size;
+        argv[n++] = "--speed-limit", argv[n++] = "1", argv[n++] = "--speed-time", argv[n++] = "30";  // (a server that sends nothing)
     }
     argv[n++] = "-o", argv[n++] = out, argv[n++] = "-w", argv[n++] = "%{http_code}", argv[n++] = "--", argv[n++] = url;
     argv[n] = NULL;
@@ -363,7 +364,7 @@ static void *check_thread(void *arg) {
     pthread_mutex_lock(&g_lock);
     snprintf(g_st.latest, sizeof g_st.latest, "%s", tag);
     snprintf(g_st.page, sizeof g_st.page, "%s", page);
-    snprintf(g_zip_url, sizeof g_zip_url, "%s", zip);
+    snprintf(g_zip_url, sizeof g_zip_url, "%s", sha[0] ? zip : "");  // (no URL: nothing to install, updater_status)
     snprintf(g_zip_sha, sizeof g_zip_sha, "%s", sha);
     g_zip_size = size;
     pthread_mutex_unlock(&g_lock);

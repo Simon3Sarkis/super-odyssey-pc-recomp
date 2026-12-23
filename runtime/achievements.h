@@ -10,7 +10,8 @@ extern "C" {
 void ach_start(void);
 bool ach_enabled(void);  // (false: every call below does nothing)
 // A code event ("kingdom_cap"); earlier: the save already had it when it was loaded. Kept until the launcher has it.
-void ach_event(const char *name, bool earlier);
+// other: the same event under the name an older list has, or NULL (the launcher ignores the one it does not know).
+void ach_event(const char *name, const char *other, bool earlier);
 void ach_save_loaded(void);
 void ach_casual(const char *reason);   // unlocks from now on can't be Ranked (once per reason)
 void ach_presence(const char *text);   // what the player is doing (sent when it changes, at most every 5 s)

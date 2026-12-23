@@ -287,6 +287,85 @@ uint8_t *sarc_fill_missing(const uint8_t *mod, size_t mod_n, const uint8_t *orig
     return res;
 }
 
+// ---- a mod's texts (MessageData/*.szs) with the tags numbered as this game version numbers them
+// A tag in a text ("the achievement's name goes here") is a group and a number, and the names behind them are the
+// game's own (LocalizedData/Common/ProjectData.szs). 1.4.1 put WorldName into the String group as number 2, so every
+// later one moved up by one: 1.0.0 has nine (AchievementName is 8), 1.4.1 ten (it is 9). With texts of the other
+// version the game puts in the wrong name, and 1.0.0 crashes on number 9: it has no name for it, and al::ReplaceTag-
+// ProcessorBase::replaceNamedString reads the null one - Toadette's list of achievements with a translation made for
+// 1.4.1 (#341). Which numbering an archive has shows in its AchievementMessage.msbt, whose String tags are all
+// AchievementName. Returns the tags renumbered in place (0: already this version's, or no way to tell).
+typedef int (*TagVisitor)(uint8_t *number, int arg);
+
+static int msbt_string_tags(uint8_t *d, size_t n, TagVisitor visit, int arg) {
+    if (n < 0x20 || memcmp(d, "MsgStdBn", 8) || d[8] != 0xFF || d[9] != 0xFE || d[12] != 1) return 0;  // (UTF-16, little endian)
+    int sum = 0;
+    for (size_t o = 0x20; o + 16 <= n;) {
+        size_t size = le32(d + o + 4);
+        uint8_t *x = d + o + 16;
+        if (size > n - o - 16) return sum;
+        if (!memcmp(d + o, "TXT2", 4) && size >= 4) {
+            uint32_t count = le32(x);
+            if (count > (size - 4) / 4) return sum;
+            for (uint32_t k = 0; k < count; k++) {
+                size_t at = le32(x + 4 + k * 4), end = k + 1 < count ? le32(x + 8 + k * 4) : size;
+                if (at > end || end > size) return sum;
+                while (at + 2 <= end) {
+                    unsigned c = x[at] | x[at + 1] << 8;
+                    if (c == 0xE && at + 8 <= end) {  // tag: 0xE, group, number, parameter bytes, parameters
+                        if ((x[at + 2] | x[at + 3] << 8) == 5) sum += visit(x + at + 4, arg);
+                        at += 8 + (size_t)(x[at + 6] | x[at + 7] << 8);
+                    } else {
+                        at += c == 0xF ? 6 : 2;  // (0xF: a tag's end, group, number)
+                    }
+                }
+            }
+        }
+        o = (o + 16 + size + 15) & ~(size_t)15;
+    }
+    return sum;
+}
+
+static int tag_is(uint8_t *number, int arg) { return (number[0] | number[1] << 8) == arg; }
+static int tag_move(uint8_t *number, int by) {
+    int v = number[0] | number[1] << 8;
+    // (WorldName itself has no number in 1.0.0, and none of the texts 1.0.0 asks for holds it)
+    if (v < (by < 0 ? 3 : 2)) return 0;
+    v += by;
+    number[0] = (uint8_t)v, number[1] = (uint8_t)(v >> 8);
+    return 1;
+}
+
+static int message_tags(const SarcEntry *m, int nm, bool v100) {  // (their data: a copy of ours, changed in place)
+    int by = 0, moved = 0;
+    for (int i = 0; i < nm; i++) {
+        if (strcmp(m[i].name, "AchievementMessage.msbt")) continue;
+        uint8_t *d = (uint8_t *)(uintptr_t)m[i].data;
+        int old = msbt_string_tags(d, m[i].size, tag_is, 8), later = msbt_string_tags(d, m[i].size, tag_is, 9);
+        if (v100 && later && !old) by = -1;
+        if (!v100 && old && !later) by = 1;
+    }
+    for (int i = 0; by && i < nm; i++) moved += msbt_string_tags((uint8_t *)(uintptr_t)m[i].data, m[i].size, tag_move, by);
+    return moved;
+}
+
+int sarc_message_tags(uint8_t *mod, size_t mod_n, bool v100) {
+    SarcEntry *m = NULL;
+    uint32_t key;
+    int nm = sarc_entries(mod, mod_n, &m, &key), moved = message_tags(m, nm, v100);
+    free(m);
+    return moved;
+}
+
+int loose_message_tags(const SarcFile *files, int n, bool v100) {
+    SarcEntry *m = calloc(n > 0 ? (size_t)n : 1, sizeof *m);
+    if (!m) return 0;
+    for (int i = 0; i < n; i++) m[i].name = files[i].name, m[i].data = files[i].data, m[i].size = files[i].size;
+    int moved = message_tags(m, n, v100);
+    free(m);
+    return moved;
+}
+
 // ---- an archive from a mod's loose files (fs.c: a folder named like the archive, romfs/ObjectData/Mario.szs/)
 // A file's alignment when the game's archive doesn't give one: models and textures as the game's tools place them (the
 // GPU reads them in place), anything else at 8.

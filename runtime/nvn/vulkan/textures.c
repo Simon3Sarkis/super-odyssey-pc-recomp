@@ -1081,7 +1081,10 @@ static uint64_t hash_full(const uint8_t *p, uint64_t n) {
 // latest 120 frames later.) 1024 words spread evenly, in two chains: it was 4096 single bytes in one FNV chain -
 // 4096 cache lines touched and 4096 multiplies in a row for every texture over 256 KB, 3.5% of all the CPU time a
 // Steam Deck spent on the game in Cap Kingdom (perf, 2026-11-18). ODYSSEY_TEX_SAMPLE_OLD=1: as before (tests).
-static uint64_t fnv_sample(const uint8_t *p, uint64_t n) {
+// A look is at one of four parts of those words, in turn (part 0-3; still spread over all of the texture, every one seen
+// within 32 frames): all of them each time was 4.3% of the render thread in New Donk City (2026-12-23). A texture that
+// changed once is compared whole at every use from then on, as before (`dynamic`).
+static uint64_t fnv_sample(const uint8_t *p, uint64_t n, uint32_t part) {
     static int old = -1;
     if (old < 0) old = getenv("ODYSSEY_TEX_SAMPLE_OLD") != NULL;
     if (old) {
@@ -1103,10 +1106,10 @@ static uint64_t fnv_sample(const uint8_t *p, uint64_t n) {
     } else {
         // (the stride in 16.16 words, so the 1024 samples reach from the first word to the last)
         uint64_t step = ((words - 1) << 16) / 1023;
-        for (uint64_t k = 0; k < 1024; k += 2) {
+        for (uint64_t k = part; k < 1024; k += 8) {
             uint64_t v0, v1;
             memcpy(&v0, p + ((k * step) >> 16) * 8, 8);
-            memcpy(&v1, p + (((k + 1) * step) >> 16) * 8, 8);
+            memcpy(&v1, p + (((k + 4) * step) >> 16) * 8, 8);
             h0 = (h0 ^ v0) * 0x100000001B3ull; h0 ^= h0 >> 29;
             h1 = (h1 ^ v1) * 0x100000001B3ull; h1 ^= h1 >> 29;
         }
@@ -1375,15 +1378,17 @@ static void upload_texture_slow(NvnTexture *t, TexBackend *b, bool linear, uint6
     }
     if (!full) {
         prof_tex_samples++;
-        uint64_t sh = fnv_sample(mem, total);
-        if (sh == b->sample_hash) return;
+        uint32_t part = (uint32_t)((frame + ((uintptr_t)b >> 6)) >> 3) & 3;  // (looked at every 8th frame: upload_texture)
+        if (fnv_sample(mem, total, part) == b->sample_hash[part]) return;
     }
     prof_tex_full++; prof_tex_full_bytes += total; if (b->dynamic) prof_tex_dyn++;
     uint64_t h = hash_full(mem, total);
     b->full_frame = frame;
-    uint64_t old_sample = b->sample_hash;
-    b->sample_hash = fnv_sample(mem, total);
-    if (by_watch && b->uploaded && h != b->data_hash && b->sample_hash == old_sample) {
+    uint64_t old_sample[4];
+    memcpy(old_sample, b->sample_hash, sizeof old_sample);
+    for (uint32_t part = 0; part < 4; part++)  // (up to 8 KB every part is all of it)
+        b->sample_hash[part] = part && total <= 8192 ? b->sample_hash[0] : fnv_sample(mem, total, part);
+    if (by_watch && b->uploaded && h != b->data_hash && !memcmp(b->sample_hash, old_sample, sizeof old_sample)) {
         static int n;  // (what the sampled check alone would have missed)
         if (n++ < 30) LOG("[tex] a change the sampled check missed: %p %ux%u f%#x addr %llx (%llu KB, frame %llu)\n", (void *)t,
                           t->width, t->height, t->format, (unsigned long long)t->addr, (unsigned long long)(total >> 10),

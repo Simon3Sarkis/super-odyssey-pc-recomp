@@ -154,6 +154,7 @@ static void create_instance(void) {
     VkInstanceCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app,
                                .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext,
                                .enabledLayerCount = validate ? 1 : 0, .ppEnabledLayerNames = layers};
+    vk_antilag_before_instance();
     PFN_vkCreateInstance create = vkCreateInstance;
 #ifdef _WIN32
     // (only when the card that will draw is NVIDIA's: Streamline's vkCreateDevice asks any card for NVIDIA's own
@@ -433,6 +434,7 @@ static void pick_device(void) {
     free(qp);
     if (g_vk.qfam == UINT32_MAX) FATAL("no graphics+present queue\n");
     LOG("[vk] using %s\n", g_vk.props.deviceName);
+    if (g_vk.props.vendorID != 0x10de) rmdir("cache/driver");  // (vk_driver_cache_here: nothing uses it)
 }
 
 // Pipeline binaries by default everywhere but NVIDIA. NVIDIA's driver holds far more memory for a library made from a
@@ -742,6 +744,9 @@ static void create_device(void) {
             ext[n_ext++] = VK_KHR_PRESENT_WAIT_EXTENSION_NAME;
         }
     }
+    const char *antilag_ext = vk_antilag_extension(has_ext(ep, ne, "VK_AMD_anti_lag"));  // (antilag.c)
+    if (antilag_ext && n_ext < SDL_arraysize(ext)) ext[n_ext++] = antilag_ext;
+    else antilag_ext = NULL;
     // Dynamic pipeline state extensions (ODYSSEY_DYN_STATE=0 disables): move vertex input, blend/write-mask/a2c,
     // polygon mode, and depth clamp out of pipeline keys so cold boot & traversal link 5-10x fewer pipelines and
     // shadow-map depth-clamp draws never recompile pre-rasterization shader libraries (#160).
@@ -919,10 +924,14 @@ static void create_device(void) {
         VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &d};
         vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
         g_vk.viewport_cut = e ? atoi(e) != 0 : d.driverID == VK_DRIVER_ID_AMD_PROPRIETARY || d.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE;
+        // (Vulkan allows it on every driver; AMD's on Windows still reads the module when the libraries are linked: links
+        // failed with -1, -3 or -13 and the driver crashed at every start, 780M, 2026-12-23. Only where it was tried.)
+        g_vk.modules_free = d.driverID == VK_DRIVER_ID_MESA_RADV || d.driverID == VK_DRIVER_ID_NVIDIA_PROPRIETARY;
     }
     g_vk.half_floats = f12.shaderFloat16 && b->shaderInt16;
     if (g_vk.placed_heap) { placed.pNext = f.pNext; f.pNext = &placed; }
     if (g_pw_enabled) { pidf.presentId = VK_TRUE, pwf.presentWait = VK_TRUE, pwf.pNext = f.pNext; f.pNext = &pidf; }
+    if (antilag_ext) f.pNext = vk_antilag_features(f.pNext);
     if (g_vk.dyn_blend && !h->independentBlend) g_vk.dyn_blend = false;
     g_vk.dyn_depth_clamp = want_dyn_dc && g_vk.features_depth_clamp;
     if (has_eds3) {
@@ -1022,6 +1031,7 @@ static void create_device(void) {
     vk_sl_device_ready(g_vk.inst, g_vk.phys, g_vk.dev, g_vk.qfam);
 #endif
     vk_pacing_init();
+    if (antilag_ext) vk_antilag_init();
 #ifdef _WIN32
     vk_xess_device_created();
 #endif
@@ -1040,6 +1050,7 @@ static void create_device(void) {
         bool igpu = g_vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
         uint64_t mb = e && *e ? (uint64_t)atoi(e) : settings_low_memory() || igpu ? 64 : 0;
         if (mb) ai.preferredLargeHeapBlockSize = mb << 20;
+        ai.pVulkanFunctions = vk_spare_block_functions((mb ? mb : 256) << 20, igpu);  // (spare_block.c: the next one kept ready)
     }
     VK_CHECK(vmaCreateAllocator(&ai, &g_vk.vma));
 
@@ -1234,6 +1245,112 @@ static int cache_start_interrupted_count(void) {
     return count;
 }
 
+// NVIDIA's driver keeps a shader cache of its own, and packs its entries - also those of our cache/vk_pipelines.bin -
+// with a dictionary it makes itself from the first shaders it sees. The dictionary is in both, but the driver goes by
+// the one in its own cache. That one is shared by everything on the PC and starts afresh when it is full (one shader
+// preparation writes ~660 MB; twice in an hour of tests): the next shaders make another dictionary, and every shader prepared before can't
+// be unpacked any more - compiled again while playing, 2-90 ms each, ~2,500 in a session, at every start (RTX 4090,
+// 2026-12-23: 576 of 758 test runs). So the driver's cache for this game is kept next to ours, where neither changes
+// without the other; with none there yet the driver takes the dictionary from our file, so a cache that had come apart
+// works again too. Before the driver is loaded (it reads these when it is), at every start and when the data folder
+// moves; the preparation's processes inherit them. The switches are the ones NVIDIA documents for Linux; the Windows
+// driver reads them too. Other drivers don't know them. ODYSSEY_DRIVER_CACHE=0: left to the driver.
+#define DRIVER_CACHE "cache/driver"
+#ifndef __APPLE__
+static uint64_t tree_bytes(const char *dir, int depth) {
+    uint64_t n = 0;
+    DIR *d = opendir(dir);
+    for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char path[1100];
+        struct stat st;
+        if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >= sizeof path || stat(path, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) n += depth > 0 ? tree_bytes(path, depth - 1) : 0;
+        else n += (uint64_t)st.st_size;
+    }
+    if (d) closedir(d);
+    return n;
+}
+#endif
+#ifndef __APPLE__
+// The newest file in dir and below
+static time_t tree_newest(const char *dir, int depth) {
+    time_t t = 0;
+    DIR *d = opendir(dir);
+    for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char path[1100];
+        struct stat st;
+        if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >= sizeof path || stat(path, &st) != 0) continue;
+        time_t f = !S_ISDIR(st.st_mode) ? st.st_mtime : depth > 0 ? tree_newest(path, depth - 1) : 0;
+        if (f > t) t = f;
+    }
+    if (d) closedir(d);
+    return t;
+}
+// Each driver version has a part of its own (GLCache/<version>, ~700 MB once prepared) and never removes the old ones:
+// all but the one written last
+static void driver_cache_old_versions(void) {
+    extern bool plat_remove_tree(const char *dir);
+    char keep[1100] = "";
+    time_t newest = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        DIR *d = opendir(DRIVER_CACHE "/GLCache");
+        for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            char path[1100];
+            struct stat st;
+            if ((size_t)snprintf(path, sizeof path, DRIVER_CACHE "/GLCache/%s", e->d_name) >= sizeof path || stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+            if (pass) {
+                if (!strcmp(path, keep)) continue;
+                LOG("[vk] the driver's shader cache: an older driver's part removed (%s)\n", e->d_name);
+                plat_remove_tree(path);
+            } else {
+                time_t t = tree_newest(path, 3);
+                if (!keep[0] || t > newest) newest = t, snprintf(keep, sizeof keep, "%s", path);
+            }
+        }
+        if (d) closedir(d);
+    }
+}
+#endif
+static void vrs_before_driver(void);  // (below)
+void vk_driver_cache_here(void) {
+#ifndef __APPLE__
+    vrs_before_driver();
+    const char *sw = getenv("ODYSSEY_DRIVER_CACHE");
+    if (sw && !atoi(sw)) return;
+    const char *now = getenv("__GL_SHADER_DISK_CACHE_PATH"), *ours = getenv("ODYSSEY_DRIVER_CACHE_AT");
+    bool inherited = now && ours && !strcmp(now, ours);
+    // (the player's own choice stays; Steam's, on Linux, does not: the same game started without Steam has another)
+    if (now && *now && !inherited && !strstr(now, "shadercache")) return;
+    char path[1100];
+    snprintf(path, sizeof path, "%s/" DRIVER_CACHE, rt_data_root());
+#ifdef _WIN32
+    for (char *c = path; *c; c++) if (*c == '/') *c = '\\';
+#endif
+    if (!inherited) {  // (not by a process of the game's own: the one that started it has the files open)
+        // a driver that keeps crashing at the start gets a fresh one (vk_cache_crash_guard); one that grew loses the older
+        // drivers' parts, and if it is still past what one driver makes, everything: then the shaders are prepared
+        // again, as most of them are in here only (exec.c: the programs on no list)
+        extern bool plat_remove_tree(const char *dir);
+        uint64_t mb = tree_bytes(DRIVER_CACHE, 4) >> 20;
+        if (mb > 1000) driver_cache_old_versions(), mb = tree_bytes(DRIVER_CACHE, 4) >> 20;
+        if (mb && (mb > 1500 || cache_start_interrupted_count() >= 2)) {
+            LOG("[vk] the driver's shader cache (%llu MB) starts afresh\n", (unsigned long long)mb);
+            plat_remove_tree(DRIVER_CACHE);
+            if (mb > 1500) remove(PREPARED_MARK);
+        }
+    }
+    mkdir("cache", 0755);
+    mkdir(DRIVER_CACHE, 0755);  // (the driver doesn't make it: without it, no cache)
+    setenv("__GL_SHADER_DISK_CACHE_PATH", path, 1);
+    setenv("ODYSSEY_DRIVER_CACHE_AT", path, 1);
+    setenv("__GL_SHADER_DISK_CACHE_SIZE", "2000000000", 1);
+    setenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "1", 1);
+#endif
+}
+
 // A damaged record found in the SPIR-V pack last time (shaders.c pack_load): the pack set aside and the shaders
 // prepared again (the preparation is then due: prepare_due, which calls this before it decides) - garbage that still
 // looks like SPIR-V crashed the drivers (#180)
@@ -1309,6 +1426,7 @@ static VkResult sc_acquire(VkSemaphore sem, uint32_t *image) {
     }
     if (p) return p(g_vk.dev, g_vk.swapchain, UINT64_MAX, sem, VK_NULL_HANDLE, image);
 #endif
+    vk_antilag_frame_start();
     return vkAcquireNextImageKHR(g_vk.dev, g_vk.swapchain, UINT64_MAX, sem, VK_NULL_HANDLE, image);
 }
 static VkResult sc_present(VkQueue q, const VkPresentInfoKHR *pi) {
@@ -1324,6 +1442,7 @@ static VkResult sc_present(VkQueue q, const VkPresentInfoKHR *pi) {
         return r;
     }
 #endif
+    vk_antilag_before_present();
     return vkQueuePresentKHR(q, pi);
 }
 static VkResult sc_create(const VkSwapchainCreateInfoKHR *ci, VkSwapchainKHR *sc) {
@@ -1846,7 +1965,34 @@ void vk_frame_end(const char *shot_path) {
     present_unlock();  // (vk_frame_begin's)
 }
 
+// A player's screenshot is written on a thread of its own: making the PNG of a 2560x1440 picture stopped the game for a
+// second on the Steam Deck. Under another name until it is whole (the game may be closed meanwhile).
+typedef struct { uint32_t w, h; char path[256]; uint8_t px[]; } ShotJob;
+static int SDLCALL shot_save_thread(void *arg) {
+    ShotJob *j = arg;
+    char part[272];
+    snprintf(part, sizeof part, "%s.part", j->path);
+    SDL_Surface *s = SDL_CreateSurfaceFrom((int)j->w, (int)j->h, SDL_PIXELFORMAT_ABGR8888, j->px, (int)j->w * 4);
+    if (!s || !SDL_SavePNG(s, part) || !SDL_RenamePath(part, j->path)) LOG("[vk] saving %s failed: %s\n", j->path, SDL_GetError());
+    else LOG("[vk] saved %s (%ux%u)\n", j->path, j->w, j->h);
+    SDL_DestroySurface(s);
+    free(j);
+    return 0;
+}
+
 void vk_save_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
+    if (!strncmp(path, "screenshots/", 12) && strlen(path) < sizeof ((ShotJob *)0)->path) {
+        size_t n = (size_t)w * h * 4;
+        ShotJob *j = malloc(sizeof *j + n);
+        if (j) {
+            j->w = w, j->h = h;
+            snprintf(j->path, sizeof j->path, "%s", path);
+            memcpy(j->px, rgba, n);
+            SDL_Thread *t = SDL_CreateThread(shot_save_thread, "screenshot", j);
+            if (t) { SDL_DetachThread(t); return; }
+            free(j);
+        }
+    }
     SDL_Surface *s = SDL_CreateSurfaceFrom((int)w, (int)h, SDL_PIXELFORMAT_ABGR8888, (void *)rgba, (int)w * 4);
     // ODYSSEY_SHOT_FAST=1 (tests): uncompressed BMP data under the same name - a PNG took ~165 ms and a series of shots
     // ran the game at 3 fps, where it behaves differently (no compute dispatches); image readers sniff the format
@@ -1926,6 +2072,7 @@ static float display_hz(void) {
 // present is dropped (never a step back: the game thread presents itself again when interpolation stops or skips a
 // frame). Order: 2 x the game's frame for its own image, one less for the in-between before it.
 // ODYSSEY_LOG_PRESENTS=1: each present, how late it was and how long it waited for the locks (ms; "slow": the usual way).
+static atomic_bool g_full_shot_ok;  // (a player's screenshot is the render thread's, at the game's size: backend_present_locked)
 typedef struct { TexBackend *img; uint64_t at, order; const char *what; } PJob;
 static PJob pjobs[8];
 static int npjobs;
@@ -1989,10 +2136,12 @@ extern void vk_ui_hdr_prepare(void);
 extern void vk_ui_hdr_draw(VkCommandBuffer cb, VkImageView ui, uint32_t w, uint32_t h);
 static void overlay_draw(VkCommandBuffer cb) {
     VkExtent2D e = g_vk.sc_extent;
+    extern uint32_t vk_stereo_eye_width(uint32_t w);
     extern bool vk_stereo_window_split(void);
     extern void vk_ui_stereo_draw(VkCommandBuffer cb, VkImageView ui, uint32_t w, uint32_t h);
     bool split = vk_stereo_window_split() && !g_vk.sc_hdr;  // (stereo 3D, SDR: the menu into both halves - exec.c)
     if (!g_vk.sc_hdr && !split) { menu_render((void *)cb, e.width, e.height); return; }
+    if (split) e.width = vk_stereo_eye_width(e.width);  // (full-width side by side: one half's own shape)
     static TexBackend ui;
     vk_end_color_pass(cb);
     if (!ui.image || ui.width != e.width || ui.height != e.height || ui.format != g_vk.ui_format) {
@@ -2020,7 +2169,7 @@ static void overlay_draw(VkCommandBuffer cb) {
     vk_end_color_pass(cb);
     vk_full_barrier(cb);
     vk_frame_resume();
-    if (split) vk_ui_stereo_draw(cb, view, e.width, e.height);
+    if (split) vk_ui_stereo_draw(cb, view, g_vk.sc_extent.width, e.height);
     else vk_ui_hdr_draw(cb, view, e.width, e.height);
 }
 
@@ -2131,7 +2280,8 @@ static bool present_fast(TexBackend *w) {
     // (a test script's "frame:shot:<name>" - runtime/hle/input.c - asks for this present too)
     extern char g_window_shot_request[256];
     char req[256] = "";
-    if (g_window_shot_request[0]) snprintf(req, sizeof req, "%s", g_window_shot_request), g_window_shot_request[0] = 0;
+    if (g_window_shot_request[0] && !(atomic_load(&g_full_shot_ok) && !strncmp(g_window_shot_request, "screenshots/", 12)))
+        snprintf(req, sizeof req, "%s", g_window_shot_request), g_window_shot_request[0] = 0;
     if (req[0] || (ws_at && (long)total_frames + 1 >= ws_at && ws_i < ws_n)) {
         VkBufferCreateInfo bci = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = (VkDeviceSize)e.width * e.height * 4,
                                   .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
@@ -2428,7 +2578,8 @@ static bool frame_placement(float v[4], float pv[8]) {
         static unsigned n;
         if (!(n++ % 60)) g_display_hz = (int)(display_hz() + 0.5f);
     }
-    double dw = g_vk.sc_extent.width, dh = g_vk.sc_extent.height;
+    extern uint32_t vk_stereo_eye_width(uint32_t w);
+    double dw = vk_stereo_eye_width(g_vk.sc_extent.width), dh = g_vk.sc_extent.height;
     memset(v, 0, 4 * sizeof *v);
     memset(pv, 0, 8 * sizeof *pv);
     if (dw <= 0 || dh <= 0) return false;
@@ -2787,13 +2938,45 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
 #endif
         if (async_present) LOG("[vk] presents on their own thread (ODYSSEY_ASYNC_PRESENT=0: on the render thread)\n");
     }
+    // A player's screenshot (hle/input.c input_screenshot) of a game picture larger than its place in the window: saved
+    // at its own size after the present (#124). Else - or with HDR output, 3D, or the settings menu open - the window's.
+    char full_shot[256] = "";
+    static bool full_shot_failed;  // (once: the window's from then on)
+    {
+        extern char g_window_shot_request[256];
+        extern int vk_stereo_mode(void);
+        bool can = !full_shot_failed && !handed && !fd.game_w && !g_vk.sc_hdr && !vk_stereo_mode() && menu_overlay_lockfree() &&
+                   b && b->width * pv[6] > v[2] + 1 && b->height * pv[7] > v[3] + 1;
+        atomic_store(&g_full_shot_ok, can);
+        if (can && !fd.skip && fd.placed && !strncmp(g_window_shot_request, "screenshots/", 12)) {
+            snprintf(full_shot, sizeof full_shot, "%s", g_window_shot_request);
+            g_window_shot_request[0] = 0;
+        }
+    }
     extern bool g_debug_frame;
     if (async_present && !handed && !fd.game_w && !fd.skip && fd.placed && menu_overlay_lockfree() && !g_debug_frame) {
         static TexBackend aw[4];  // (four: the presenter may still be copying an earlier one)
         static int ai;
         TexBackend *w = &aw[ai = (ai + 1) % 4];
+        // No more than this many pictures the GPU hasn't finished (vk_frame_begin's limit, which this way doesn't
+        // pass). Without one the game ran ahead until every submission was in use: 10 frames, 250 ms from a button to
+        // the picture whenever the GPU was the slower one, and a stop as long when the game read a result of the GPU's
+        // (Steam Deck, 4K: 200-285 ms, ten times in 40 s; 2026-12-23). ODYSSEY_FRAMES_AHEAD=<n>, 0: no limit (tests).
+        static uint64_t ahead_seq[8];
+        static unsigned ahead_n;
+        static int ahead_max = -1;
+        if (ahead_max < 0) {
+            const char *e = getenv("ODYSSEY_FRAMES_AHEAD");
+            ahead_max = e && *e ? atoi(e) & 7 : 2;
+        }
+        if (ahead_max && ahead_n >= (unsigned)ahead_max) {
+            uint64_t w0 = plat_now_ns();
+            vk_wait_seq(ahead_seq[(ahead_n - (unsigned)ahead_max) % 8]);
+            g_pw_wait_ns = plat_now_ns() - w0;
+        }
         if (compose(w, b, v, pv)) {
             renderer_submit();
+            ahead_seq[ahead_n++ % 8] = vk_pending_seq() - 1;
             presenter_queue(w, plat_now_ns(), 2 * (total_frames + 1), "game image (async)");
             async_done = true;
         }
@@ -2888,6 +3071,16 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         extern void vk_leiasr_after_present(void);
         vk_leiasr_after_present();
     }
+    if (full_shot[0]) {
+        extern bool vk_save_presented(TexBackend *b, const char *path);
+        extern char g_window_shot_request[256];
+        vk_render_lock();
+        if (!vk_save_presented(b, full_shot)) {
+            full_shot_failed = true;
+            snprintf(g_window_shot_request, sizeof g_window_shot_request, "%s", full_shot);
+        }
+        vk_render_unlock();
+    }
     odyssey_pose_render_frame(NULL);
     extern void vk_prof_frame(uint64_t frame, uint64_t present_ns);
     vk_prof_frame(total_frames, SDL_GetTicksNS() - t0);
@@ -2963,7 +3156,7 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         // a series (SCREENSHOT_FROM) runs on until ODYSSEY_WINDOW_SHOT exits
         if (getenv("ODYSSEY_EXIT_AFTER_SHOT") && !shot_from) { extern void sampler_flush(void); sampler_flush(); SL_TEST_EXIT(); fflush(stderr); _exit(0); }
     }
-    double now = SDL_GetTicks() / 1000.0;
+    double now = (double)SDL_GetTicksNS() / 1e9;
     static double fps_iv = -1, prev_present, max_gap;
     if (fps_iv < 0) fps_iv = getenv("ODYSSEY_FPS_INTERVAL") ? atof(getenv("ODYSSEY_FPS_INTERVAL")) : 2.0;
     if (prev_present > 0 && now - prev_present > max_gap) max_gap = now - prev_present;
@@ -2971,7 +3164,7 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         static double slow = -2;
         if (slow == -2) slow = getenv("ODYSSEY_LOG_SLOW_FRAMES") ? atof(getenv("ODYSSEY_LOG_SLOW_FRAMES")) : -1;
         if (slow >= 0 && prev_present > 0 && (now - prev_present) * 1000.0 >= slow)
-            LOG("[slow] frame %llu: %.0f ms since the last present\n", (unsigned long long)total_frames, (now - prev_present) * 1000.0);
+            LOG("[slow] frame %llu: %.1f ms since the last present\n", (unsigned long long)total_frames, (now - prev_present) * 1000.0);
     }
     prev_present = now;
     if (now - last_fps_time >= fps_iv) {
@@ -3238,11 +3431,63 @@ static void prep_identity(char out[128]) {
     }
     memcpy(out, id, 128);
 }
+// Gaming Mode (Steam Deck, other SteamOS handhelds) starts every program with RADV_FORCE_VRS_CONFIG_FILE, for the half-rate
+// shading switch in its quick menu. With it Mesa compiles every vertex shader another way: a cache prepared in Desktop
+// Mode - where a new player often sets the game up - lacked half of what the game asks for in Gaming Mode, ~4,600
+// libraries, built while playing instead (33-55 FPS for ten seconds in the Wooded Kingdom on a Steam Deck, 2026-12-23).
+// So on such a system the preparation, and the game with a cache made this way (the mark's " vrs 1"), have a file of
+// their own there, "1x1" = off, when Steam gave none. A cache from before stays as it was made.
+// ODYSSEY_MATCH_GAMING_MODE=0: not.
+#define PREP_VRS_TAG " vrs 1"
+static bool vrs_switch(void) { return getenv("RADV_FORCE_VRS_CONFIG_FILE") || getenv("RADV_FORCE_VRS"); }
+static void vrs_as_gaming_mode(void) {
+#ifdef __linux__
+    const char *e = getenv("ODYSSEY_MATCH_GAMING_MODE");
+    if (vrs_switch() || (e && !atoi(e))) return;
+    if (!plat_is_steam_deck() && access("/usr/share/wayland-sessions/gamescope-wayland.desktop", F_OK) != 0) return;
+    char path[1100];
+    mkdir("cache", 0755);
+    snprintf(path, sizeof path, "%s/cache/radv-vrs", rt_data_root());
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    bool ok = fputs("1x1\n", f) >= 0;
+    if (fclose(f) != 0 || !ok) return;
+    setenv("RADV_FORCE_VRS_CONFIG_FILE", path, 1);
+    LOG("[prep] shaders made as in Gaming Mode\n");
+#endif
+}
+// The mark's second line without that tag; its return: whether it had it
+static bool mark_untag(char *id) {
+    size_t n = strlen(id), t = strlen(PREP_VRS_TAG);
+    if (n < t || strcmp(id + n - t, PREP_VRS_TAG)) return false;
+    id[n - t] = 0;
+    return true;
+}
+// The mark in place: *vrs whether its cache was made that way. false: no mark
+static bool mark_vrs(bool *vrs) {
+    char line[160] = "", id[160] = "";
+    *vrs = false;
+    FILE *f = fopen(PREPARED_MARK, "r");
+    if (!f) return false;
+    if (fgets(line, sizeof line, f) && fgets(id, sizeof id, f)) id[strcspn(id, "\r\n")] = 0;
+    fclose(f);
+    *vrs = mark_untag(id);
+    return true;
+}
+// (vk_driver_cache_here, before anything loads the driver: Mesa reads the switch as the instance and device are made, and
+// after an update the setup's page makes them before the first prepare_due)
+static void vrs_before_driver(void) {
+    bool vrs;
+    if (!mark_vrs(&vrs) || vrs) vrs_as_gaming_mode();
+}
+static bool g_prep_variants_only, g_prep_skip_variants, g_prep_skip_fills;
 static void prep_mark_write(const char *key) {
     char id[128];
     prep_identity(id);
+    bool vrs = vrs_switch(), old;
+    if (g_prep_variants_only && mark_vrs(&old)) vrs = old;  // (the short pass: the rest is as it was made)
     FILE *f = fopen(PREPARED_MARK, "w");
-    if (f) { fprintf(f, "%s\n%s\n", key, id); fclose(f); }
+    if (f) { fprintf(f, "%s\n%s%s\n", key, id, id[0] && vrs ? PREP_VRS_TAG : ""); fclose(f); }
 }
 // The settings' shader variants (exec.c variants_load: the release's list and the ones this install's play recorded):
 // which list the last preparation made (VARIANTS_MARK). A prepared install whose list has changed since - an update
@@ -3254,7 +3499,6 @@ static void prep_mark_write(const char *key) {
 #define VARIANTS_MARK "cache/variants-prepared"
 #define FILLS_MARK "cache/fills-prepared"
 extern uint64_t vk_variants_hash(void), vk_fills_hash(void);
-static bool g_prep_variants_only, g_prep_skip_variants, g_prep_skip_fills;
 bool vk_prepare_variants_only(void) { return g_prep_variants_only; }
 static uint64_t mark_read(const char *path) {
     unsigned long long h = 0;
@@ -3283,7 +3527,15 @@ static void prep_variants_env(bool on) {
     prep_env_set("ODYSSEY_PREP_SKIP_VARIANTS", on && g_prep_skip_variants);
     prep_env_set("ODYSSEY_PREP_SKIP_FILLS", on && g_prep_skip_fills);
 }
+static bool prepare_due_(bool log, char key[64]);
 static bool prepare_due(bool log, char key[64]) {
+    bool vrs;
+    if (!mark_vrs(&vrs) || vrs) vrs_as_gaming_mode();  // (nothing prepared yet, or prepared that way)
+    bool due = prepare_due_(log, key);
+    if (due && !g_prep_variants_only) vrs_as_gaming_mode();  // (a full pass: from now on this way)
+    return due;
+}
+static bool prepare_due_(bool log, char key[64]) {
     key[0] = 0;
     g_prep_variants_only = false;  // (set below when only the variants are due)
     damaged_pack_aside();
@@ -3305,13 +3557,14 @@ static bool prepare_due(bool log, char key[64]) {
     bool prepared = stat(PREPARED_MARK, &st) == 0;
     bool stale = false;
     if (cached && prepared && !pe && !requested) {
-        char want[128], have_id[128] = "", line[128] = "";
+        char want[128], have_id[160] = "", line[128] = "";
         prep_identity(want);
         FILE *f = fopen(PREPARED_MARK, "r");
         if (f) {
             if (fgets(line, sizeof line, f) && fgets(have_id, sizeof have_id, f)) have_id[strcspn(have_id, "\r\n")] = 0;
             fclose(f);
         }
+        mark_untag(have_id);
         bool same = !want[0] || !strcmp(have_id, want);
         // (1.4.13's mark has no pipeline-cache UUID yet: the same GPU, driver and shaders still fit; add it in place
         // so no one prepares again just for the UUID)
@@ -3465,6 +3718,7 @@ int vk_prepare_install(void (*progress)(int phase, int done, int total), volatil
     struct stat st;
     if (!plat_exe_path(exe, sizeof exe)) return -2;
     if (stat(exe, &st) == 0) snprintf(key, sizeof key, "%lld %lld", (long long)st.st_size, (long long)st.st_mtime);
+    if (!g_prep_variants_only) vrs_as_gaming_mode();  // (its processes take this one's environment)
     prep_seed();
     // The game's own process (the setup's or the start page's preparation): its pipeline cache was made before the
     // preparation wrote cache/vk_pipelines.bin, so it isn't saved meanwhile - the owner's new-user test (2026-11-19)

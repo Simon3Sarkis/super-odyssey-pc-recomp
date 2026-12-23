@@ -139,6 +139,8 @@ Sound in the game's videos (e.g. the control tips). Applies the next time a vide
 Mute in background ||| 后台静音
 No sound while the game's window isn't in front (another window is active). The sound comes back as soon as you switch back. ||| 当游戏窗口不在前台时（其他窗口处于活动状态）不播放声音。切回后声音立即恢复。
 System language ||| 系统语言
+Save files ||| 存档文件
+Save profile ||| 存档配置
 Language ||| 语言
 The game's text language. Auto keeps the one your save has (the game's own Options > Language changes it); any other choice replaces it. Applies the next time the game starts. ||| 游戏文本的语言。自动会沿用存档中的语言（可通过游戏自身的“选项 > 语言”更改）；其他任何选项会将其覆盖。下次游戏启动时生效。
 Menu language ||| 菜单语言
@@ -182,6 +184,7 @@ Moving the mouse up turns the camera down instead. ||| 向上移动鼠标时镜�
 Button prompts ||| 按键提示
 The game's button icons. Auto switches as you play: the keys you bound (and the mouse for the camera) after you use the keyboard or mouse, the controller's own buttons (Xbox, PlayStation or Switch) after you use a controller. Controller always shows the connected controller's; Switch, Xbox and PlayStation always those. ||| 游戏的按键图标。自动模式会在游玩中切换：使用键盘或鼠标后显示绑定的按键（镜头操作对应鼠标），使用控制器后显示控制器自身的按键（Xbox、PlayStation 或 Switch）。“控制器”始终显示已连接控制器的按键；Switch、Xbox 和 PlayStation 则始终显示对应平台的按键。
 Keyboard ||| 键盘
+Skip arrival flights ||| 跳过抵达时的镜头
 Skip the start-up controller screen ||| 跳过启动时的控制器画面
 Leaves out the wait on the Joy-Con instructions screen before the title screen. Applies at the next start. The game's own tips while playing ("You can also shake the controller", the Joy-Con videos) stay, as on the Switch. ||| 跳过标题画面之前 Joy-Con 说明画面的等待。下次启动时生效。游玩过程中游戏自身的提示（“也可以摇晃控制器”、Joy-Con 视频）会保留，与 Switch 相同。
 Menu ||| 菜单
@@ -247,6 +250,7 @@ How the picture is upscaled to the window. Off: the game renders plainly at the 
 AMD FSR 4 (Beta) ||| AMD FSR 4 (测试版)
 Not available on this PC (greyed out): ||| 在这台电脑上不可用（显示为灰色）：
 Low latency (NVIDIA Reflex) ||| 低延迟 (NVIDIA Reflex)
+Low latency (AMD Anti-Lag 2) ||| 低延迟 (AMD Anti-Lag 2)
 Less delay between your input and the picture: the game starts each frame as late as it can instead of queuing frames ahead. Boost also keeps the GPU clocks up. NVIDIA GPUs; always on with DLSS frame generation. Applies the next time the game starts. ||| 减少输入到画面的延迟：游戏尽可能延迟每一帧的开始，而不是提前排队帧。Boost 模式还会维持 GPU 频率。需要 NVIDIA 显卡；DLSS 帧生成时始终开启。下次游戏启动时生效。
 Texture detail ||| 纹理细节
 Surface textures use a sharper level of detail: crisper ground, walls and clothing at a distance and at high resolutions. High: half a level sharper, Ultra: a full level. Fine patterns can shimmer a little more without anti-aliasing. Switch: as on the Switch. ||| 表面纹理使用更锐利的细节等级：远距离和高分辨率下地面、墙壁和衣物更清晰。高：锐利半个等级，超高：一个完整等级。在没有抗锯齿时，细密纹理可能略有闪烁。Switch：与 Switch 相同。
@@ -270,6 +274,7 @@ Above 60, the game draws that many frames per second, each a real frame showing 
 Early frame hand-off ||| 提前交帧
 On: the game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places at high frame rates: about 10-15% more FPS (132 -> 148 on average at 240 FPS). If you see flickering or broken geometry, set it to Off. Auto: off on Windows for now. ||| 开：这一帧提交给显卡后游戏立即开始下一帧，而不等待显卡画完——游戏逻辑与绘制并行运行。高帧率下的复杂场景：约多出 10-15% 的 FPS（240 FPS 下平均从 132 提升到 148）。如果出现闪烁或几何体破损，请设为关。自动：目前在 Windows 上为关。
 On: the game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places at high frame rates: about 10-15% more FPS (132 -> 148 on average at 240 FPS). If you see flickering or broken geometry, set it to Off. Auto: on (as the Steam Deck has always run). ||| 开：这一帧提交给显卡后游戏立即开始下一帧，而不等待显卡画完——游戏逻辑与绘制并行运行。高帧率下的复杂场景：约多出 10-15% 的 FPS（240 FPS 下平均从 132 提升到 148）。如果出现闪烁或几何体破损，请设为关。自动：开（Steam Deck 一直以来的运行方式）。
+Prefer the cores with the big cache ||| 优先使用大缓存核心
 Multithreaded rendering ||| 多线程渲染
 A second CPU thread hands the drawing commands to the graphics driver while the first prepares the next ones. Busy places at high frame rates: about 25-30% more FPS on a fast PC (139 -> 179 at 240 FPS). Uses one more CPU core. If you see flickering, missing objects or crashes, turn it off. ||| 由第二个 CPU 线程向显卡驱动提交绘制命令，同时第一个线程准备后续命令。高帧率下的复杂场景：快速 PC 上约多出 25-30% 的 FPS（240 FPS 下 139 提升到 179）。多占用一个 CPU 核心。如果出现闪烁、物体缺失或崩溃，请关闭。
 Only set up shaders seen before ||| 仅预置已见过的着色器
@@ -290,6 +295,9 @@ Separate speed for each mouse axis. The camera turns as far as the mouse moves, 
 Controller: %s  (%s button names) ||| 控制器：%s（%s 按键名）
 connected ||| 已连接
 No controller connected  (%s button names shown) ||| 未连接控制器（显示 %s 按键名）
+Mario's controller ||| 马里奥控制器
+Any controller ||| 任意控制器
+Swap A and B in menus ||| 菜单中交换 A 和 B
 Cappy controller ||| Cappy 控制器
 Not assigned ||| 未分配
 Choose Two Players in the game's title or pause menu: a second controller becomes Cappy's by itself, and so does the only controller while Mario plays on the keyboard. Or pick Cappy's controller here. While Cappy sits on Mario's head, his jump button makes Mario jump; his throw button sends him flying. Shaking his controller works as Mario's does. The choice lasts for this session. ||| 在游戏的标题菜单或暂停菜单中选择“双人游玩”：第二个控制器会自动归 Cappy 使用；如果 Mario 用键盘操作，唯一的控制器也会归 Cappy。也可以在这里选择 Cappy 的控制器。Cappy 在 Mario 头上时，他的跳跃键会让 Mario 跳跃；投掷键会让 Cappy 飞出去。摇晃 Cappy 的控制器与摇晃 Mario 的效果相同。此选择仅在本次运行中有效。
@@ -638,4 +646,5 @@ Swap eyes ||| 交换左右眼
 Exchanges the left and the right picture. ||| 交换左右画面。
 Off (the default). On if far things look nearer than close ones. ||| 关闭（默认）。如果远处的东西看起来比近处更近，请开启。
 Side by side ||| 左右并排
+Side by side, full width ||| 左右并排（全宽）
 Over / under ||| 上下排列

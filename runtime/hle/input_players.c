@@ -44,9 +44,10 @@ bool input_cappy_test_device(uint32_t id) { return id && (id == test_ids[0] || i
 // P2 moves at frames 4000-4300; disconnect/reconnect at 5500/5700.
 // ODYSSEY_CAPPY_TEST=solo (#286): one controller, Mario's, given to Cappy at frame 3000 - Mario on the keyboard.
 // =auto: one controller, never given: two players started from the keyboard must give it to Cappy.
+// =drift (#336): two controllers, Cappy's left stick resting at 8 % from frame 2500 on (in the game) and never touched.
 // Both press X at 4350 and hold the stick left to 4550: Cappy flies off, Mario stays.
 static void test_frame(void) {
-    static bool initialized, removed, restored, solo, solo_given;  // (solo: =solo or =auto)
+    static bool initialized, removed, restored, solo, solo_given, drift;  // (solo: =solo or =auto)
     static SDL_Joystick *joystick;
     static SDL_VirtualJoystickDesc desc;
     static int enabled = -1;
@@ -55,6 +56,7 @@ static void test_frame(void) {
         enabled = e != NULL;
         solo_given = e && !strcmp(e, "auto");
         solo = solo_given || (e && !strcmp(e, "solo"));
+        drift = e && !strcmp(e, "drift");
     }
     if (!enabled) return;
     if (!initialized) {
@@ -80,6 +82,10 @@ static void test_frame(void) {
         LOG("[cappy-test] virtual controllers %u/%u%s\n", (unsigned)test_ids[0], (unsigned)test_ids[1], solo ? " (one)" : "");
     }
     uint64_t frame = renderer_present_count();
+    if (drift) {
+        if (joystick) SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, frame >= 2500 ? 2621 : 0);
+        return;
+    }
     if (solo && !solo_given && frame >= 3000) {
         solo_given = true;
         input_cappy_assign(test_ids[1]);
@@ -185,6 +191,17 @@ static void connect_pad(SDL_JoystickID id) {
     input_cappy_style_changed();
 }
 
+// "Swap A and B in menus" for the second player, decided as the button goes down (hle/input.c swap_ab: the first one's)
+bool input_menu_ab_swapped(void);
+static uint64_t swap_ab(uint64_t b) {  // (the event thread's)
+    static bool held, swap;
+    const uint64_t both = 1ull << BIND_A | 1ull << BIND_B;
+    uint64_t ab = b & both;
+    if (!ab) { held = false; return b; }
+    if (!held) held = true, swap = input_menu_ab_swapped();
+    return swap && ab != both ? b ^ both : b;
+}
+
 static void read_pad(void) {
     if (!cappy) return;
     uint32_t host = 0;
@@ -200,11 +217,18 @@ static void read_pad(void) {
     bool shaking = sh >= 0 && sh < PADB_HOST_COUNT && (host >> sh & 1);
     atomic_store(&shake, shaking);
     for (int i = 0; shaking && i < BIND_PAD_COUNT; i++) if (g_bind_pad[i] == sh) b &= ~(1ull << i);
+    b = swap_ab(b);
     uint64_t before = atomic_exchange(&buttons, b);
     if (odyssey_native_120_enabled()) atomic_fetch_or(&presses, b & ~before);
     for (int pair = 0; pair < 2; pair++) {
         float x = SDL_GetGamepadAxis(cappy, (SDL_GamepadAxis)(pair * 2)) / 32767.0f;
         float y = -SDL_GetGamepadAxis(cappy, (SDL_GamepadAxis)(pair * 2 + 1)) / 32767.0f;
+        // His left stick at rest has to be exactly 0, as the Switch's controllers report it: when Mario throws Cappy, the
+        // game asks whether player two does anything at all (PlayerInput::isNoInputSeparateCap), and if so Cappy is his to
+        // fly and doesn't come back by himself. Many PC controllers rest at 5-12 % (#336). ODYSSEY_CAPPY_REST=<percent>
+        static float rest = -1;
+        if (rest < 0) rest = getenv("ODYSSEY_CAPPY_REST") ? (float)atof(getenv("ODYSSEY_CAPPY_REST")) / 100 : 0.15f;
+        if (pair == 0 && x * x + y * y < rest * rest) x = y = 0;
         stick_shape(&x, &y, pair == 1);
         atomic_store(&axes[pair * 2], (int)lroundf(fmaxf(-1, fminf(x, 1)) * 32767));
         atomic_store(&axes[pair * 2 + 1], (int)lroundf(fmaxf(-1, fminf(y, 1)) * 32767));
@@ -274,6 +298,7 @@ bool input_cappy_event(const SDL_Event *e) {
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e->gbutton.which == id) {
         uint64_t b = 0;
         for (int i = 0; i < BIND_PAD_COUNT; i++) if (g_bind_pad[i] == e->gbutton.button) b |= 1ull << i;
+        if (b & (1ull << BIND_A | 1ull << BIND_B)) b = swap_ab(b);
         if (odyssey_native_120_enabled()) atomic_fetch_or(&presses, b);
     }
     bool ours = (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP) ? e->gbutton.which == id :

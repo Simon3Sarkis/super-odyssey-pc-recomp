@@ -130,6 +130,7 @@ Settings g_settings = {
     .motion_shake_threshold = 0,
     .dsu = 0, .dsu_host = "127.0.0.1", .dsu_port = 26760, .dsu_slot = 0,
     .skip_intro = true,
+    .save_profile = 1,
     .warmup = WARMUP_AUTO,  // (Long - every recorded pipeline ready before play - where the PC has the memory for it)
     .check_updates = true,
     .config_at_start = true,
@@ -403,6 +404,7 @@ int settings_pending_restarts(char *summary, size_t cap) {
     CHECK_PEND(strcmp(b->player_name, c->player_name) != 0, "Player name");
     CHECK_PEND(b->amiibo != c->amiibo, "amiibo");
     CHECK_PEND(b->skip_intro != c->skip_intro, "Skip start-up screen");
+    CHECK_PEND(b->save_profile != c->save_profile, "Save profile");
     CHECK_PEND(b->switch2 != c->switch2, "Switch 2 controllers");
     CHECK_PEND(b->warmup != c->warmup, "Warm-up at start");
 #undef CHECK_PEND
@@ -741,6 +743,9 @@ void settings_load(void) {
             g_settings.frame_rate = best;
         }
         else if (!strcmp(key, "skip_intro")) g_settings.skip_intro = atoi(val) != 0;
+        else if (!strcmp(key, "skip_arrivals")) g_settings.skip_arrivals = atoi(val) != 0;
+        else if (!strcmp(key, "big_cache_cores")) g_settings.big_cache_cores = atoi(val) != 0;
+        else if (!strcmp(key, "save_profile")) { int v = atoi(val); g_settings.save_profile = v >= 1 && v <= 5 ? v : 1; }
         else if (!strcmp(key, "warmup")) g_settings.warmup = named_option(val, warmups, WARMUP_COUNT);
         else if (!strcmp(key, "mute_unfocused")) g_settings.mute_unfocused = atoi(val) != 0;
         else if (!strcmp(key, "discord_presence")) g_settings.discord_presence = atoi(val) != 0;
@@ -752,6 +757,7 @@ void settings_load(void) {
         else if (!strcmp(key, "menu_guide_button")) g_settings.menu_guide_button = atoi(val) != 0;
         else if (!strcmp(key, "mouse_camera")) g_settings.mouse_camera = atoi(val) != 0;
         else if (!strcmp(key, "mouse_menus")) g_settings.mouse_menus = atoi(val) != 0;
+        else if (!strcmp(key, "menu_swap_ab")) g_settings.menu_swap_ab = atoi(val) != 0;
         else if (!strcmp(key, "game_cursor")) g_settings.game_cursor = atoi(val) != 0;
         else if (!strcmp(key, "mouse_sensitivity")) {
             g_settings.mouse_sensitivity = atoi(val) < 25 ? 25 : atoi(val) > 400 ? 400 : atoi(val);
@@ -948,6 +954,9 @@ void settings_save(void) {
     fprintf(f, "arrival_precreate = %d\n", g_settings.arrival_precreate);
     fprintf(f, "arrival_submit = %d\n", g_settings.arrival_submit);
     fprintf(f, "skip_intro = %d\n", g_settings.skip_intro);
+    fprintf(f, "skip_arrivals = %d\n", g_settings.skip_arrivals);
+    fprintf(f, "save_profile = %d\n", g_settings.save_profile);
+    fprintf(f, "big_cache_cores = %d\n", g_settings.big_cache_cores);
     fprintf(f, "warmup = %s\n", warmups[g_settings.warmup >= 0 && g_settings.warmup < WARMUP_COUNT ? g_settings.warmup : 0]);
     fprintf(f, "mute_unfocused = %d\n", g_settings.mute_unfocused);
     fprintf(f, "discord_presence = %d\n", g_settings.discord_presence);
@@ -959,6 +968,7 @@ void settings_save(void) {
     fprintf(f, "menu_guide_button = %d\n", g_settings.menu_guide_button);
     fprintf(f, "mouse_camera = %d\n", g_settings.mouse_camera);
     fprintf(f, "mouse_menus = %d\n", g_settings.mouse_menus);
+    fprintf(f, "menu_swap_ab = %d\n", g_settings.menu_swap_ab);
     fprintf(f, "game_cursor = %d\n", g_settings.game_cursor);
     fprintf(f, "mouse_sensitivity = %d\n", g_settings.mouse_sensitivity);
     fprintf(f, "mouse_sensitivity_y = %d\n", g_settings.mouse_sensitivity_y);
@@ -1085,12 +1095,12 @@ bool settings_restore_switch(char *backup, size_t backup_size) {
     KEEP(stick_deadzone_l); KEEP(stick_deadzone_r); KEEP(stick_range_l); KEEP(stick_range_r); KEEP(motion_gyro_sens);
     KEEP(shake_homing); KEEP(dsu); KEEP(dsu_port); KEEP(dsu_slot);
     memcpy(g_settings.dsu_host, keep.dsu_host, sizeof keep.dsu_host);
-    KEEP(motion_shake_threshold); KEEP(mouse_camera); KEEP(mouse_menus); KEEP(game_cursor); KEEP(mouse_sensitivity);
+    KEEP(motion_shake_threshold); KEEP(mouse_camera); KEEP(mouse_menus); KEEP(menu_swap_ab); KEEP(game_cursor); KEEP(mouse_sensitivity);
     KEEP(mouse_sensitivity_y); KEEP(mouse_invert_x); KEEP(mouse_invert_y); KEEP(snapshot_camera); KEEP(stick_camera_x); KEEP(stick_camera_y);
     KEEP(sherm_aim_x); KEEP(sherm_aim_y);
     KEEP(stick_camera_invert_x); KEEP(stick_camera_invert_y); KEEP(prompts); KEEP(language); KEEP(menu_language);
     KEEP(monitor); KEEP(volume); KEEP(volume_music); KEEP(volume_sfx); KEEP(mute_unfocused); KEEP(config_at_start); KEEP(reduce_motion); KEEP(menu_dark); KEEP(menu_guide_button); KEEP(check_updates); KEEP(discord_presence);
-    KEEP(online);
+    KEEP(online); KEEP(save_profile);
 #undef KEEP
     memcpy(g_settings.gpu, keep.gpu, sizeof keep.gpu);
     memcpy(g_settings.player_name, keep.player_name, sizeof keep.player_name);

@@ -1,5 +1,5 @@
 // Sampling profiler of the game thread (Linux; a debugging tool, off unless asked for):
-//   ODYSSEY_SAMPLE_AT=<frame> ODYSSEY_SAMPLE_FRAMES=<n> (default 600)
+//   ODYSSEY_SAMPLE_AT=<frame> ODYSSEY_SAMPLE_FRAMES=<n> (default 600); ODYSSEY_SAMPLE_SLOW=<ms>: slow frames only
 // From that presented frame on, for n frames, the thread that presents (the game's main thread) is interrupted about
 // 2000 times a second (SIGPROF from a timer thread) and where it was is recorded. Then build/samples.txt lists
 // "count module+offset" (most first): the module is the program, the game code library (odyssey_game.so) or a system
@@ -34,6 +34,13 @@
 // warmed up once before sampling. A debugging tool: not strictly signal-safe)
 #define STK 14
 static int g_stack;
+// ODYSSEY_SAMPLE_SLOW=<ms> (with ODYSSEY_SAMPLE_AT, _STACK=1 and usually _THREAD_NAME=present): only the samples taken
+// during frames that took longer are written, frame by frame, to build/slow_stacks.txt - the stutters of a whole
+// session, not its average. The samples go round a ring meanwhile.
+#define RINGN (1 << 14)  // (8 s of them)
+static double g_slow_ms;
+static uint64_t *g_when;
+static uint64_t mono_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 static uintptr_t (*g_stk)[STK];
 static uintptr_t *g_pcs;
 static _Atomic unsigned g_n;
@@ -52,6 +59,7 @@ static void on_prof(int sig, siginfo_t *si, void *uc_) {
     uintptr_t pc = 0;
 #endif
     unsigned i = atomic_fetch_add(&g_n, 1);
+    if (g_slow_ms > 0) i %= RINGN, g_when[i] = mono_ns();
     if (i < MAXS) g_pcs[i] = pc;
     if (g_stack && i < MAXS) {
         void *bt[STK + 3];
@@ -120,13 +128,17 @@ static pid_t thread_by_name(const char *prefix) {
     return found;
 }
 
+static pid_t g_main_tid;
+void sampler_main_thread(void) { g_main_tid = (pid_t)syscall(SYS_gettid); }  // (kernel.c thread_main)
+
 static void *ticker(void *a) {
     (void)a;
     pid_t pid = getpid();
     pid_t presenter = g_tid;
     const char *want = getenv("ODYSSEY_SAMPLE_THREAD_NAME");
-    // ("present": the thread that presents - the game's main thread - by its id, not a name)
-    pid_t named = want && !strcmp(want, "present") ? presenter : want && *want ? thread_by_name(want) : 0;
+    // ("present": the thread that presents, by its id, not a name; "main": the game's main thread, its logic and scene code)
+    pid_t named = want && !strcmp(want, "present") ? presenter : want && !strcmp(want, "main") ? g_main_tid
+                : want && *want ? thread_by_name(want) : 0;
     g_tid = named ? named : busiest_thread();
     LOG("[sample] sampling thread %d (the presenting thread is %d)\n", (int)g_tid, (int)presenter);
     struct timespec ts = {0, 500 * 1000};  // (2 kHz)
@@ -203,12 +215,61 @@ static void dump(void) {
     free(r);
 }
 
+static void print_pc(FILE *f, uintptr_t pc) {
+    Dl_info di;
+    if (dladdr((void *)pc, &di) && di.dli_fname)
+        fprintf(f, " %s+%#lx", strrchr(di.dli_fname, '/') ? strrchr(di.dli_fname, '/') + 1 : di.dli_fname, (unsigned long)(pc - (uintptr_t)di.dli_fbase));
+    else fprintf(f, " ?+%#lx", (unsigned long)pc);
+}
+
+// (a frame just ended, t0..t1: slow?) its samples, the same stacks counted, most first
+static void slow_frame(uint64_t frame, uint64_t t0, uint64_t t1) {
+    if (!g_stack || (double)(t1 - t0) / 1e6 < g_slow_ms) return;
+    typedef struct { uintptr_t k[STK + 1]; unsigned c; } Chain;
+    static Chain ch[2048];
+    unsigned nc = 0, total = 0, end = atomic_load(&g_n);
+    for (unsigned back = 1; back < RINGN - 8 && back <= end; back++) {
+        unsigned i = (end - back) % RINGN;
+        if (g_when[i] < t0) break;
+        if (g_when[i] > t1) continue;
+        uintptr_t key[STK + 1] = {g_pcs[i]};
+        memcpy(key + 1, g_stk[i], sizeof g_stk[i]);
+        unsigned j = 0;
+        while (j < nc && memcmp(ch[j].k, key, sizeof key)) j++;
+        if (j == nc && nc < 2048) memcpy(ch[nc].k, key, sizeof key), ch[nc++].c = 0;
+        if (j < nc) ch[j].c++;
+        total++;
+    }
+    static FILE *f;
+    if (!f) { mkdir("build", 0755); f = fopen("build/slow_stacks.txt", "w"); }
+    if (!f) return;
+    fprintf(f, "frame %llu %.1f ms, %u samples\n", (unsigned long long)frame, (double)(t1 - t0) / 1e6, total);
+    for (int n = 0; n < 40; n++) {
+        unsigned best = 0;
+        for (unsigned j = 1; j < nc; j++) if (ch[j].c > ch[best].c) best = j;
+        if (!nc || !ch[best].c) break;
+        fprintf(f, "%u", ch[best].c);
+        for (int k = 0; k <= STK && ch[best].k[k]; k++) print_pc(f, ch[best].k[k]);
+        fprintf(f, "\n");
+        ch[best].c = 0;
+    }
+    fflush(f);
+}
+
 void sampler_frame(uint64_t frame) {
     static long at = -2, frames;
+    if (g_on && g_slow_ms > 0) {
+        static uint64_t last;
+        uint64_t now = mono_ns();
+        if (last) slow_frame(frame, last, now);
+        last = mono_ns();  // (writing it isn't the next frame's time)
+    }
     if (at == -2) {
         const char *e = getenv("ODYSSEY_SAMPLE_AT");
         at = e ? atol(e) : -1;
         frames = getenv("ODYSSEY_SAMPLE_FRAMES") ? atol(getenv("ODYSSEY_SAMPLE_FRAMES")) : 600;
+        g_slow_ms = getenv("ODYSSEY_SAMPLE_SLOW") ? atof(getenv("ODYSSEY_SAMPLE_SLOW")) : 0;
+        if (g_slow_ms > 0 && !(g_when = calloc(RINGN, sizeof *g_when))) g_slow_ms = 0;
     }
     if (at < 0) return;
     if ((long)frame == at && !g_on) {
@@ -233,7 +294,7 @@ void sampler_frame(uint64_t frame) {
     } else if (g_on && (long)frame >= at + frames) {
         g_on = 0;
         at = -1;
-        dump();
+        if (g_slow_ms <= 0) dump();
     }
 }
 #elif defined(_WIN32)
@@ -641,6 +702,8 @@ void sampler_frame(uint64_t frame) { (void)frame; }
 #endif
 #if !defined(_WIN32)
 void sampler_render_thread(void) {}
+#if !defined(__linux__)
 void sampler_main_thread(void) {}
+#endif
 void sampler_flush(void) {}
 #endif

@@ -147,6 +147,35 @@ static double shader_time_ms(void) {
     return v;
 }
 // (Linux) this thread's CPU time, ns: a build's own work, apart from its waits for a core
+// What this thread did with its time (Linux), for the [hitch] line: on a processor, ready but waiting for one (another
+// thread had it), page faults that read the disk or SD card, times it gave the processor up (a lock, a wait) and times
+// it was taken from it. A long frame with nothing else measured is one of those.
+typedef struct { uint64_t cpu, queued, disk, gave, taken; } ThreadTime;
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#ifndef RUSAGE_THREAD
+#define RUSAGE_THREAD 1  // (sys/resource.h has it only with _GNU_SOURCE)
+#endif
+static void thread_time(ThreadTime *t) {
+    memset(t, 0, sizeof *t);
+    static __thread int fd = -2;  // (this thread's: /proc/thread-self is looked up when it is opened)
+    if (fd == -2) fd = open("/proc/thread-self/schedstat", O_RDONLY | O_CLOEXEC);
+    char b[96];
+    ssize_t n = fd >= 0 && lseek(fd, 0, SEEK_SET) == 0 ? read(fd, b, sizeof b - 1) : 0;
+    if (n > 0) {
+        b[n] = 0;
+        unsigned long long run = 0, wait = 0;
+        if (sscanf(b, "%llu %llu", &run, &wait) == 2) t->cpu = run, t->queued = wait;
+    }
+    struct rusage u;
+    if (getrusage(RUSAGE_THREAD, &u) == 0)
+        t->disk = (uint64_t)u.ru_majflt, t->gave = (uint64_t)u.ru_nvcsw, t->taken = (uint64_t)u.ru_nivcsw;
+}
+#else
+static void thread_time(ThreadTime *t) { memset(t, 0, sizeof *t); }
+#endif
 static uint64_t thread_cpu_ns(void) {
 #ifdef __linux__
     struct timespec ts;
@@ -1932,15 +1961,23 @@ static VkSpan copy_dedupe(int slot, const void *data, uint64_t size, uint64_t al
 
 // Guest memory copied once per submission: draws binding the same range share the copy.
 #define GCOPY_TAB 4096
-static struct { uint64_t addr, size, seq; VkSpan span; } gcopy[GCOPY_TAB];
+// By address alone: draws whose shaders read more or less of one block share the longest copy made. An entry is one cache
+// line, and is asked for when the block is bound (guest_copy_soon): in New Donk City, ~10,000 lookups a frame, waiting for
+// the entries was 4% of a Steam Deck's render thread (perf, 2026-12-23).
+static struct __attribute__((aligned(64))) { uint64_t addr, size, seq; VkSpan span; } gcopy[GCOPY_TAB];
+static uint32_t gcopy_slot(uint64_t addr) { return (uint32_t)(addr * 0x9E3779B97F4A7C15ull >> 52) & (GCOPY_TAB - 1); }
+static void guest_copy_soon(uint64_t addr) {
+    __builtin_prefetch(&gcopy[gcopy_slot(addr)]);
+    __builtin_prefetch((const void *)(uintptr_t)addr), __builtin_prefetch((const void *)(uintptr_t)(addr + 64));
+}
 static uint64_t gcopy_gen;  // bumped to drop every shared copy (guest memory written mid-list)
 static void guest_copy_flush(void) { gcopy_gen++; }
 static VkSpan guest_copy(uint64_t addr, uint64_t size) {
-    uint64_t seq = vk_pending_seq() + (gcopy_gen << 40), h = (addr * 0x9E3779B97F4A7C15ull) ^ (size * 0xC2B2AE3D27D4EB4Full);
-    uint32_t slot = (uint32_t)(h ^ (h >> 32)) & (GCOPY_TAB - 1);
+    uint64_t seq = vk_pending_seq() + (gcopy_gen << 40);
+    uint32_t slot = gcopy_slot(addr);
     static int nocache = -1;  // ODYSSEY_NO_CB_CACHE=1: every draw its own copy (test)
     if (nocache < 0) nocache = getenv("ODYSSEY_NO_CB_CACHE") != NULL;
-    if (!nocache && gcopy[slot].seq == seq && gcopy[slot].addr == addr && gcopy[slot].size == size) return gcopy[slot].span;
+    if (!nocache && gcopy[slot].seq == seq && gcopy[slot].addr == addr && gcopy[slot].size >= size) return gcopy[slot].span;
     VkSpan s = vk_transient_copy((const void *)(uintptr_t)addr, size, 256);
     gcopy[slot].addr = addr; gcopy[slot].size = size; gcopy[slot].seq = seq; gcopy[slot].span = s;
     return s;
@@ -2015,18 +2052,57 @@ static int build_wait_ns(_Atomic int *state, uint64_t max_ns) {
     return atomic_load(state);
 }
 
-static bool sync_shaders(void);
+static bool builds_block(void);
+// Which jobs a shader thread takes. On Linux a thread may lower its priority, but to raise it again it has to ask the
+// system's rtkit service, and SDL does, waiting for the answer: after every job set up ahead. That service refuses more
+// than 25 in 20 s, so on a Steam Deck (2026-12-23, Handheld mode: 14,000 programs set up at the start) the threads
+// stayed at the lowest priority with draws waiting for them, programs came at 42 a second instead of 3,500, and the
+// requests alone kept the processor at 3.4 GHz for minutes: 9.7 W where the game needs 5.4. So there the jobs ahead have
+// threads of their own, lowered once; elsewhere one kind of thread does both. ODYSSEY_LOW_THREADS=0: as elsewhere (tests).
+enum { TAKES_ALL, TAKES_URGENT, TAKES_AHEAD };
+static bool own_low_threads(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *e = getenv("ODYSSEY_LOW_THREADS");
+#ifdef __linux__
+        v = !e || atoi(e) != 0;
+#else
+        v = e && atoi(e) != 0;
+#endif
+    }
+    return v;
+}
+// (the queue's lock held) may this thread take a job set up ahead now? While builds block those run at normal priority,
+// on the urgent jobs' threads. (builds_block and not sync_shaders: that one is about the draw at hand, and in Handheld
+// mode a frame's last draw left it false while a scene loaded: the 14,000 programs set up at the start came at low
+// priority, over minutes in play instead of within 4 s.)
+static bool takes_ahead(int kind) { return kind == TAKES_ALL || (kind == TAKES_URGENT) == builds_block(); }
+// (the queue's lock held) wait for a job. Whether builds block changes without a signal: looked at again then.
+static void jobs_wait(int kind, const JobQ *ahead, pthread_cond_t *cond, pthread_mutex_t *lock) {
+    if (kind == TAKES_ALL || !ahead->head) { pthread_cond_wait(cond, lock); return; }
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_nsec += 50000000;
+    if (ts.tv_nsec >= 1000000000L) ts.tv_sec++, ts.tv_nsec -= 1000000000L;
+    pthread_cond_timedwait(cond, lock, &ts);
+}
+static void jobs_wake(pthread_cond_t *cond) {
+    if (own_low_threads()) pthread_cond_broadcast(cond);  // (one signal could wake a thread that doesn't take the job)
+    else pthread_cond_signal(cond);
+}
+
 static void *worker(void *a) {
-    (void)a;
-    RT_THREAD_NAME("shader worker");
+    int kind = (int)(intptr_t)a;
+    RT_THREAD_NAME(kind == TAKES_AHEAD ? "shader ahead" : "shader worker");
+    if (kind == TAKES_AHEAD) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
     for (;;) {
         pthread_mutex_lock(&jobs_lock);
         Job *j;
         bool low = false;
         for (;;) {
-            if ((j = jobq_pop(&jobs_q[0]))) break;
-            if (jobs_low_running < jobs_low_max && (j = jobq_pop(&jobs_q[1]))) { low = true; jobs_low_running++; break; }
-            pthread_cond_wait(&jobs_cond, &jobs_lock);
+            if (kind != TAKES_AHEAD && (j = jobq_pop(&jobs_q[0]))) break;
+            if (jobs_low_running < jobs_low_max && takes_ahead(kind) && (j = jobq_pop(&jobs_q[1]))) { low = true; jobs_low_running++; break; }
+            jobs_wait(kind, &jobs_q[1], &jobs_cond, &jobs_lock);
         }
         bool drop = atomic_load(&g_shader_gone);  // (a reboot: the game's code is about to go)
         if (!drop) atomic_fetch_add(&g_shader_running, 1);
@@ -2037,12 +2113,12 @@ static void *worker(void *a) {
             if (low) {
                 pthread_mutex_lock(&jobs_lock);
                 jobs_low_running--;
-                pthread_cond_signal(&jobs_cond);
+                jobs_wake(&jobs_cond);
                 pthread_mutex_unlock(&jobs_lock);
             }
             continue;
         }
-        bool lowered = low && !sync_shaders();  // (see the translator)
+        bool lowered = low && kind == TAKES_ALL && !builds_block();  // (see the translator)
         if (lowered) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
         j->fn(j->arg);
         free(j);
@@ -2053,7 +2129,7 @@ static void *worker(void *a) {
         if (low) {
             pthread_mutex_lock(&jobs_lock);
             jobs_low_running--;
-            pthread_cond_signal(&jobs_cond);
+            jobs_wake(&jobs_cond);
             pthread_mutex_unlock(&jobs_lock);
         }
     }
@@ -2097,14 +2173,17 @@ static _Atomic bool g_frame_incomplete;
 uint64_t prof_hold_avoided, prof_hold_wait_ns;  // (stats) holds a short wait for the build avoided; the time waited
 bool renderer_take_frame_incomplete(void) { return atomic_exchange(&g_frame_incomplete, false); }
 typedef struct Prog Prog;
-static void remember_frame_hold(Prog *p);
+typedef struct { uint64_t since; bool told; } Hold;  // a build (a program's own, a pipeline's) that held a picture back: from when (ns)
+static void remember_frame_hold(Prog *p, Hold *h);
 uint64_t renderer_present_count(void);
 // (stall_watch, below) the draw now waiting for its program's build, and since when
 static _Atomic uintptr_t g_wait_prog;
 static _Atomic uint64_t g_wait_since;
 static void wait_report(Prog *p, double ms, int state);
-static bool built(_Atomic int *state, Prog *p) {
+static bool prog_hold_over(Prog *p, Hold *h);
+static bool built(_Atomic int *state, Prog *p, Hold *h) {
     int s = atomic_load(state);
+    if (s == 0 && (g_draw_must_wait || sync_shaders()) && prog_hold_over(p, h)) return false;  // (skipped until it is ready)
     static int fs_wait = -1;
     if (fs_wait < 0) fs_wait = getenv("ODYSSEY_FULLSCREEN_WAIT") != NULL;
     if (s == 0 && g_draw_must_wait && !fs_wait && !sync_shaders()) {
@@ -2119,7 +2198,7 @@ static bool built(_Atomic int *state, Prog *p) {
         prof_hold_wait_ns += plat_now_ns() - t0;
         if (s != 0) { prof_hold_avoided++; return s == 1; }
         atomic_store(&g_frame_incomplete, true);
-        if (p) remember_frame_hold(p);
+        if (p) remember_frame_hold(p, h);
         return false;
     }
     if (s == 0 && p && g_draw_fullscreen && !g_draw_must_wait && !sync_shaders() && shader_time_ms() >= 0)
@@ -2144,7 +2223,7 @@ static bool built(_Atomic int *state, Prog *p) {
         budget_used_ns += plat_now_ns() - t0;
         if (s == 0) {
             atomic_store(&g_frame_incomplete, true);  // (this frame isn't shown: the window keeps the last one, as above)
-            if (p) remember_frame_hold(p);
+            if (p) remember_frame_hold(p, h);
             static int n;
             if (n++ < 8) LOG("[shtime] frame %llu: a draw's build still running after the frame's %.0f ms wait: drawn when ready\n",
                              (unsigned long long)fr, budget_ms);
@@ -2165,14 +2244,18 @@ static JobQ tjobs_q[2];  // (as jobs_q: [0] urgent, [1] ahead)
 static pthread_mutex_t tjobs_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t tjobs_cond = PTHREAD_COND_INITIALIZER;
 static void *translator(void *a) {
-    (void)a;
-    RT_THREAD_NAME("translator");
+    int kind = (int)(intptr_t)a;  // (as worker)
+    RT_THREAD_NAME(kind == TAKES_AHEAD ? "transl. ahead" : "translator");
+    if (kind == TAKES_AHEAD) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
     for (;;) {
         pthread_mutex_lock(&tjobs_lock);
         Job *j;
         bool low = false;
-        while (!(j = jobq_pop(&tjobs_q[0])) && !(low = (j = jobq_pop(&tjobs_q[1])) != NULL))
-            pthread_cond_wait(&tjobs_cond, &tjobs_lock);
+        for (;;) {
+            if (kind != TAKES_AHEAD && (j = jobq_pop(&tjobs_q[0]))) break;
+            if (takes_ahead(kind) && (j = jobq_pop(&tjobs_q[1]))) { low = true; break; }
+            jobs_wait(kind, &tjobs_q[1], &tjobs_cond, &tjobs_lock);
+        }
         bool drop = atomic_load(&g_shader_gone);  // (a reboot: the game's code is about to go)
         if (!drop) atomic_fetch_add(&g_shader_running, 1);
         pthread_mutex_unlock(&tjobs_lock);
@@ -2186,7 +2269,7 @@ static void *translator(void *a) {
         // thread from 24 to 38 ms a frame). Urgent ones - a draw waits - stay at normal priority.
         // While builds block (a scene warming up: its draws wait for them) not even those: on a 4-thread CPU the game's
         // own loading threads kept low-priority builds from running and the first frame came after 40-100 s.
-        bool lowered = low && !sync_shaders();
+        bool lowered = low && kind == TAKES_ALL && !builds_block();
         if (lowered) SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
         j->fn(j->arg);
         free(j);
@@ -2197,7 +2280,12 @@ static void *translator(void *a) {
     }
     return NULL;
 }
-static bool sync_shaders(void);
+static void shader_threads(void *(*run)(void *), int n, int n_ahead) {  // (n_ahead: how many jobs set up ahead at once)
+    bool own = own_low_threads();
+    pthread_t t;
+    for (int i = 0; i < n; i++) if (!pthread_create(&t, NULL, run, (void *)(intptr_t)(own ? TAKES_URGENT : TAKES_ALL))) pthread_detach(t);
+    for (int i = 0; own && i < n_ahead; i++) if (!pthread_create(&t, NULL, run, (void *)(intptr_t)TAKES_AHEAD)) pthread_detach(t);
+}
 // (several: the translator is re-entrant since its string ring is per thread - a stage start sets up hundreds of
 // programs, translated one after another on one thread they kept the scene's first draws waiting; with the shader
 // precompile their libraries are ready, so the translation was what was left. ODYSSEY_TRANSLATE_THREADS=<n>)
@@ -2207,7 +2295,7 @@ static void translator_start(void) {
     if (n > 4) n = 4;
     if (SDL_GetNumLogicalCPUCores() <= 8) n = 1;  // (a Steam Deck: see workers_start)
     if (getenv("ODYSSEY_TRANSLATE_THREADS")) n = atoi(getenv("ODYSSEY_TRANSLATE_THREADS")) > 0 ? atoi(getenv("ODYSSEY_TRANSLATE_THREADS")) : 1;
-    for (int i = 0; i < n; i++) { pthread_t t; pthread_create(&t, NULL, translator, NULL); }
+    shader_threads(translator, n, n);
 }
 static void workers_start(void) {
     // first entry into an area builds dozens of pipelines at once: use most of the CPU (draws wait for them)
@@ -2224,7 +2312,7 @@ static void workers_start(void) {
     else if (cores <= 8) n = 2;
     if (getenv("ODYSSEY_SHADER_THREADS")) n = atoi(getenv("ODYSSEY_SHADER_THREADS")) > 0 ? atoi(getenv("ODYSSEY_SHADER_THREADS")) : 1;
     jobs_low_max = n > 1 ? n / 2 : 1;
-    for (int i = 0; i < n; i++) { pthread_t t; pthread_create(&t, NULL, worker, NULL); }
+    shader_threads(worker, n, jobs_low_max);
 }
 
 // q: 0 urgent, 1 ahead of use. Never runs the job right here (run_job: in blocking mode).
@@ -2236,7 +2324,7 @@ static void queue_translate(void (*fn)(void *), void *arg, int q) {
     atomic_fetch_add(&g_shader_jobs, 1);
     pthread_mutex_lock(&tjobs_lock);
     jobq_push(&tjobs_q[q], j);
-    pthread_cond_signal(&tjobs_cond);
+    jobs_wake(&tjobs_cond);
     pthread_mutex_unlock(&tjobs_lock);
 }
 
@@ -2248,7 +2336,7 @@ static void queue_job(void (*fn)(void *), void *arg, int q) {
     atomic_fetch_add(&g_shader_jobs, 1);
     pthread_mutex_lock(&jobs_lock);
     jobq_push(&jobs_q[q], j);
-    pthread_cond_signal(&jobs_cond);
+    jobs_wake(&jobs_cond);
     pthread_mutex_unlock(&jobs_lock);
 }
 
@@ -2345,6 +2433,9 @@ void vk_prof_frame(uint64_t frame, uint64_t present_ns) {
     static uint64_t last_t, l_exec, l_sub, l_wait, l_draws, l_subs;
     static uint64_t l_idle, l_fdec, l_tdes, l_dqs, l_tcr, l_tup, l_vc, l_srst;
     static uint64_t l_gsync, l_gask, l_ggate, l_gvsync;
+    static ThreadTime l_tt;
+    ThreadTime tt;
+    thread_time(&tt);
     static int nauto;
     uint64_t now = SDL_GetTicksNS();
     uint64_t cur_idle = atomic_load_explicit(&g_rq_idle_ns, memory_order_relaxed);
@@ -2424,12 +2515,20 @@ void vk_prof_frame(uint64_t frame, uint64_t present_ns) {
                 (unsigned long long)(cum_draws - l_draws), (unsigned long long)(cum_submits - l_subs),
                 atomic_load(&stat_compiles), atomic_load(&stat_links), g_pw_wait_ns / 1e6, g_pw_acquire_ns / 1e6, g_pw_present_ns / 1e6,
                 (cur_gsync - l_gsync) / 1e6, (cur_gask - l_gask) / 1e6, (cur_ggate - l_ggate) / 1e6, (cur_gvsync - l_gvsync) / 1e6);
+            if (tt.cpu) {
+                double cpu = (tt.cpu - l_tt.cpu) / 1e6, queued = (tt.queued - l_tt.queued) / 1e6;
+                LOG("[hitch] frame %llu: this thread ran %.1f ms, was ready but had no processor %.1f, waited %.1f; %llu pages from "
+                    "disk, gave way %llu times, was interrupted %llu\n", (unsigned long long)frame, cpu, queued, dt / 1e6 - cpu - queued,
+                    (unsigned long long)(tt.disk - l_tt.disk), (unsigned long long)(tt.gave - l_tt.gave),
+                    (unsigned long long)(tt.taken - l_tt.taken));
+            }
         }
     }
     last_t = now; l_exec = cum_exec; l_sub = cum_exec_sub; l_wait = cum_wait; l_draws = cum_draws; l_subs = cum_submits;
     l_idle = cur_idle; l_fdec = cur_fdec; l_tdes = cur_tdes; l_dqs = cur_dqs;
     l_tcr = cur_tcr; l_tup = cur_tup; l_vc = cur_vc; l_srst = cur_srst;
     l_gsync = cur_gsync; l_gask = cur_gask; l_ggate = cur_ggate; l_gvsync = cur_gvsync;
+    l_tt = tt;
 }
 
 // Off-render-thread memory & VRAM telemetry snapshot (eliminates 48-71 ms D3DKMT / K32GetProcessMemoryInfo
@@ -4084,6 +4183,8 @@ struct Prog {
     bool ahead;             // set up ahead of its first draw (renderer_program_hint): failures logged once one needs it
     bool known_ahead;       // ahead program in known_programs.txt / drawn_programs.bin (gets priority in preload_room)
     bool fail_told, drawn, cache_tried, frame_hold_recorded;
+    Hold hold;              // its own build's (a pipeline has one too: on a GPU without pipeline libraries it is a build of its own)
+    uint64_t missed_since;  // when a draw was first left out for want of it, or it was last queued again (ns)
     bool huge;              // a shader the drivers took minutes and GBs for: see translate_program
     uint64_t spv_key[2];    // its SPIR-V (the disk cache's names, shaders.c): the key of its saved libraries (pbin_path)
     uint64_t code_sum[2];   // (ahead) the start of both shaders then: different when translated = the memory was reused
@@ -4091,6 +4192,7 @@ struct Prog {
     bool from_tcache;       // translated in an earlier run: its SPIR-V keys and bindings come from there (no GLSL)
     _Atomic bool fs_discard, fs_discard_known;  // its fragment shader can discard (gpl_lto; looked up from its SPIR-V once)
     bool mod_busy;  // per-program guard while prog_modules() loads SPIR-V & creates VkShaderModules off prog_mod_lock
+    int mod_users;  // (prog_mod_lock) who builds with them now: prog_modules .. prog_modules_done
     _Atomic int state;  // 0 building, 1 ready, 2 failed
     uint32_t vs_inputs;  // (warm-up programs) the vertex shader's input locations, from its SPIR-V: warm_graphics_pipeline
 };
@@ -4144,11 +4246,13 @@ extern _Atomic bool vk_spirv_cache_failed;
 static pthread_mutex_t prog_mod_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t prog_mod_cv = PTHREAD_COND_INITIALIZER;
 static bool spirv_discards(const uint32_t *w, size_t n);
+// true: both are there, and stay until prog_modules_done
 static bool prog_modules(Prog *p) {
     pthread_mutex_lock(&prog_mod_lock);
     while (p->mod_busy) pthread_cond_wait(&prog_mod_cv, &prog_mod_lock);
     if ((p->vs && p->fs) || !p->spv_key[0] || !p->spv_key[1]) {
         bool ok = p->vs && p->fs;
+        if (ok) p->mod_users++;
         pthread_mutex_unlock(&prog_mod_lock);
         return ok;
     }
@@ -4203,6 +4307,7 @@ static bool prog_modules(Prog *p) {
     else if (fs_m) vkDestroyShaderModule(g_vk.dev, fs_m, NULL);
     p->mod_busy = false;
     bool ok = p->vs && p->fs;
+    if (ok) p->mod_users++;
     pthread_cond_broadcast(&prog_mod_cv);
     pthread_mutex_unlock(&prog_mod_lock);
     return ok;
@@ -4211,6 +4316,29 @@ static bool lazy_modules(void) {
     static int eager = -1;
     if (eager < 0) eager = getenv("ODYSSEY_EAGER_MODULES") || getenv("ODYSSEY_VK_NO_SPIRV_CACHE") || getenv("ODYSSEY_SHADER_SALT");
     return !eager && !atomic_load(&vk_spirv_cache_failed);
+}
+// A program that has its libraries doesn't need its modules any more: they go once nobody builds with them (prog_modules
+// makes them again if a whole pipeline is ever wanted). Kept, those of all programs a player's game has drawn before -
+// built at every start - were 409 MB in the Steam Deck's driver after ten kingdoms (2026-12-23). Not on drivers without
+// dynamic fill mode or depth clamp: there a draw may need another library later, on the render thread. Nor on drivers that
+// still read them (g_vk.modules_free, device.c). ODYSSEY_KEEP_MODULES=1: as before, =0: on every driver (tests).
+static void prog_modules_drop(Prog *p) {
+    static int keep = -1;
+    if (keep < 0) { const char *e = getenv("ODYSSEY_KEEP_MODULES"); keep = e ? atoi(e) != 0 : !g_vk.modules_free; }
+    if (keep || g_vk.headless || !g_vk.dyn_poly_mode || !g_vk.dyn_depth_clamp || !lazy_modules()) return;
+    VkShaderModule v = VK_NULL_HANDLE, f = VK_NULL_HANDLE;
+    pthread_mutex_lock(&prog_mod_lock);
+    if (!p->mod_users && !p->mod_busy && p->spv_key[0] && p->spv_key[1] && p->lib_pr[1] && p->lib_fs)
+        v = p->vs, f = p->fs, p->vs = p->fs = VK_NULL_HANDLE;
+    pthread_mutex_unlock(&prog_mod_lock);
+    if (v) vkDestroyShaderModule(g_vk.dev, v, NULL);
+    if (f) vkDestroyShaderModule(g_vk.dev, f, NULL);
+}
+static void prog_modules_done(Prog *p) {
+    pthread_mutex_lock(&prog_mod_lock);
+    p->mod_users--;
+    pthread_mutex_unlock(&prog_mod_lock);
+    prog_modules_drop(p);
 }
 
 // ---- saved translations: cache/translations.bin
@@ -4693,22 +4821,40 @@ void vk_stall_watch_start(void) {  // (the first frame the game shows: device.c)
 static void build_libs(void *arg) {
     Prog *p = arg;
     int e = PSTEP_LIBS;
-    if (!atomic_compare_exchange_strong(&p->step, &e, PSTEP_LIBSING)) return;
+    if (!atomic_compare_exchange_strong(&p->step, &e, PSTEP_LIBSING)) {
+        if (e == PSTEP_LIBSING && shader_time_ms() >= 0)
+            LOG("[shtime] frame %llu: library job for fs %llx dropped, a draw is looking in the cache (libs_from_cache)\n",
+                (unsigned long long)renderer_present_count(), (unsigned long long)p->code[1]);
+        return;
+    }
     make_shader_libs(p, false);
     atomic_store(&p->step, PSTEP_DONE);
     atomic_store(&p->state, 1);  // (no libraries: whole pipelines, from its modules)
 }
 
 // ... or right in the draw when the driver has them already (pipeline cache, its own shader cache: 1-3 ms, no compile)
+static bool libs_requeue(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("ODYSSEY_LIBS_REQUEUE"); v = !e || atoi(e) != 0; }
+    return v;
+}
 static bool libs_from_cache(Prog *p) {
     if (!g_vk.cache_control || p->cache_tried) return false;
     p->cache_tried = true;
     int e = PSTEP_LIBS;
     if (!atomic_compare_exchange_strong(&p->step, &e, PSTEP_LIBSING)) return false;
+    static int test_ms = -1;  // (ODYSSEY_TEST_LIBS_DELAY=<ms>, tests: this look takes that long, so workers run into it)
+    if (test_ms < 0) test_ms = getenv("ODYSSEY_TEST_LIBS_DELAY") ? atoi(getenv("ODYSSEY_TEST_LIBS_DELAY")) : 0;
+    if (test_ms > 0) SDL_Delay((uint32_t)test_ms);
     make_shader_libs(p, true);
     bool ok = p->lib_pr[1] && p->lib_fs;
     if (ok) atomic_store(&p->state, 1);
     atomic_store(&p->step, ok ? PSTEP_DONE : PSTEP_LIBS);
+    // A worker that got to its queued job (prefetch_programs) during this look found the step taken and dropped the job.
+    // The step still counted as queued, so prog_urge never queued it again: the program was never built, its draws were
+    // missing until the area was left, and a scene warming up stood still for 36 s, black (#346: the courtyard of Peach's
+    // Castle on a Steam Deck, no CPU busy). So it may be queued again. ODYSSEY_LIBS_REQUEUE=0: as before (tests).
+    if (!ok && libs_requeue()) atomic_store(&p->urged, 0);
     return ok;
 }
 
@@ -5032,6 +5178,23 @@ static void prog_urge(Prog *p) {
     else queue_job(build_libs, p, 0);
 }
 
+// A draw was left out for want of its program (draw_). One that waits 2 s with a step nobody works on is queued again,
+// whatever became of its job (a step queued twice runs once: the step claim).
+static void prog_missed(Prog *p) {
+    uint64_t now = plat_now_ns();
+    if (!p->missed_since) { p->missed_since = now; return; }
+    if (now - p->missed_since < 2000000000ull || !libs_requeue()) return;
+    p->missed_since = now;
+    int s = atomic_load(&p->step);
+    if (s != PSTEP_TRANSLATE && s != PSTEP_COMPILE && s != PSTEP_LIBS) return;
+    static int n;
+    if (n++ < 16) LOG("[shader] frame %llu: program vs %llx fs %llx waits at step %d for over 2 s (%d shader jobs): queued again\n",
+                      (unsigned long long)renderer_present_count(), (unsigned long long)p->code[0], (unsigned long long)p->code[1],
+                      s, atomic_load(&g_shader_jobs));
+    atomic_store(&p->urged, 0);
+    prog_urge(p);
+}
+
 // Only restore libraries on the render thread when the draw has opted into waiting.
 // Even a driver cache hit can take longer than a frame.
 static void prog_need(Prog *p) {
@@ -5257,7 +5420,27 @@ static void drawn_add(Prog *p, bool held) {
     if (changed) atomic_fetch_add(&g_lists_dirty, 1);
 }
 
-static void remember_frame_hold(Prog *p) {
+// How long one build may hold the picture back: 10 s in all. While a scene warms up (its first 120 frames) each frame
+// waits up to 300 ms for a draw's program, and in play a frame that lacks a full-screen pass isn't shown: a program that
+// never got ready left the picture standing - black, on entering a room - for 120 x 300 ms = 36 s, and longer in play
+// (#346; the cause there was a lost job: libs_from_cache). After that the game goes on without its draws until it is
+// ready. ODYSSEY_HOLD_MAX_MS=<ms> (0: no limit, as before).
+static bool prog_hold_over(Prog *p, Hold *h) {
+    static double max_ms = -1;
+    if (max_ms < 0) { const char *e = getenv("ODYSSEY_HOLD_MAX_MS"); max_ms = e && *e ? atof(e) : 10000.0; }
+    if (!p || !h || max_ms <= 0 || !h->since || plat_now_ns() - h->since < (uint64_t)(max_ms * 1e6)) return false;
+    if (!h->told) {
+        h->told = true;
+        LOG("[wait] frame %llu (%s): program vs %llx fs %llx still building after %.0f s (step %d, queued for step %d, %d shader jobs): the picture goes on without its draws\n",
+            (unsigned long long)renderer_present_count(), odyssey_stage_name(), (unsigned long long)p->code[0],
+            (unsigned long long)p->code[1], max_ms / 1000, atomic_load(&p->step), atomic_load(&p->urged) - 1,
+            atomic_load(&g_shader_jobs));
+    }
+    return true;
+}
+
+static void remember_frame_hold(Prog *p, Hold *h) {
+    if (h && !h->since) h->since = plat_now_ns();
     if (p->frame_hold_recorded) return;
     p->frame_hold_recorded = true;
     if (shader_time_ms() >= 0)
@@ -5323,7 +5506,7 @@ void renderer_program_hint(NvnProgram *np, bool bulk) {
 }
 
 // Lock-free render-thread cache in front of prog_lock (cleared on vk_exec_reset): cuts 1,500-2,400 mutex locks/frame.
-#define RT_PROG_CACHE 256
+#define RT_PROG_CACHE 2048
 static struct { uint64_t h; Prog *p; } rt_prog_cache[RT_PROG_CACHE];
 
 static Prog *get_program(NvnProgram *np, ShaderKey *vkey, ShaderKey *fkey) {
@@ -5657,7 +5840,7 @@ typedef struct {
 
 // state: 0 building, 1 ready, 2 failed. async_link: built on a worker and its draws skipped until ready, never waited
 // for (the huge shader; a fill mode's first library - see FillRec)
-typedef struct { PipeKey k; VkPipeline pipe; _Atomic int state; bool recorded, first_scene, async_link; } Pipe;
+typedef struct { PipeKey k; VkPipeline pipe; _Atomic int state; bool recorded, first_scene, async_link; Hold hold; } Pipe;
 #define PIPE_TAB 65536  // (as PROG_TAB)
 static struct { uint64_t key; Pipe *pipe; } pipe_tab[PIPE_TAB];
 
@@ -5668,6 +5851,27 @@ static uint64_t hash_words(uint64_t h, const void *p, size_t n) {
     for (; n >= 8; n -= 8, b += 8) { uint64_t w; memcpy(&w, b, 8); h = (h ^ w) * 0x9E3779B97F4A7C15ull; h ^= h >> 29; }
     for (; n; n--, b++) { h = (h ^ *b) * 0x100000001B3ull; }
     return h ^ (h >> 32);
+}
+
+// 128 bits of whole words, for tables of this run only: 64 bytes a step with AVX-512, else four words a step side by side
+// (hash_words' multiplies wait for each other, ~5 cycles for every word)
+static Wide128 run_hash(const void *p, size_t n, uint64_t seed) {
+    if (wide512_on()) return wide512_hash_avx512(p, n, seed);
+    const uint64_t K = 0x9E3779B97F4A7C15ull;
+    uint64_t h[4] = {seed ^ n, seed + 0xC2B2AE3D27D4EB4Full, seed ^ 0x165667B19E3779F9ull, seed + 0x27D4EB2F165667C5ull};
+    const uint8_t *b = p;
+    for (; n >= 32; n -= 32, b += 32) {
+        uint64_t w[4];
+        memcpy(w, b, 32);
+        for (int i = 0; i < 4; i++) { h[i] = (h[i] ^ w[i]) * K; h[i] ^= h[i] >> 29; }
+    }
+    for (int i = 0; n >= 8; n -= 8, b += 8, i++) { uint64_t w; memcpy(&w, b, 8); h[i] = (h[i] ^ w) * K; h[i] ^= h[i] >> 29; }
+    Wide128 r = {0x51ED270B27F3A6C1ull, 0x2545F4914F6CDD1Dull};
+    for (int i = 0; i < 4; i++) {
+        r.lo = (r.lo ^ h[i]) * K; r.lo ^= r.lo >> 32;
+        r.hi = (r.hi ^ h[3 - i]) * 0xC2B2AE3D27D4EB4Full; r.hi ^= r.hi >> 29;
+    }
+    return r;
 }
 
 static uint64_t hash_words(uint64_t h, const void *p, size_t n);
@@ -5728,15 +5932,21 @@ static uint32_t fill_dyn_all(VkDynamicState out[32]) {
     return n;
 }
 
+static void build_pipeline_with(Pipe *pp);
 static void build_pipeline(void *arg) {
     Pipe *pp = arg;
-    PipeKey *k = &pp->k;
+    Prog *p = pp->k.prog;
     // (made here when its set-up didn't. None: this pipeline fails - not created with a null module, which the Steam
     // Deck's driver crashes on, #180)
-    if (!prog_modules(k->prog)) {
+    if (!prog_modules(p)) {
         atomic_store(&pp->state, 2);
         return;
     }
+    build_pipeline_with(pp);
+    prog_modules_done(p);
+}
+static void build_pipeline_with(Pipe *pp) {
+    PipeKey *k = &pp->k;
     VkPipelineShaderStageCreateInfo stages[2] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = k->prog->vs, .pName = "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = k->prog->fs, .pName = "main"}};
@@ -6302,8 +6512,14 @@ static void pbin_migrate(Prog *p, bool frag, int fill) {
 
 // cached_only: only if the driver has it compiled already (otherwise VK_NULL_HANDLE right away)
 bool g_pcache_had_data;  // (device.c) cache/vk_pipelines.bin had data at the start
+static VkPipeline shader_lib_with(Prog *p, bool frag, int fill, bool cached_only, bool capture_only);
 static VkPipeline shader_lib_make(Prog *p, bool frag, int fill, bool cached_only, bool capture_only) {
     if (!prog_modules(p)) return VK_NULL_HANDLE;
+    VkPipeline lib = shader_lib_with(p, frag, fill, cached_only, capture_only);
+    prog_modules_done(p);
+    return lib;
+}
+static VkPipeline shader_lib_with(Prog *p, bool frag, int fill, bool cached_only, bool capture_only) {
     if (g_vk.dyn_poly_mode) fill |= 1;
     if (g_vk.dyn_depth_clamp) fill &= ~2;
     VkPipelineShaderStageCreateInfo stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -6523,6 +6739,7 @@ static void make_shader_libs(Prog *p, bool cached_only) {
     if (!p->lib_fs) p->lib_fs = shader_lib(p, true, true, cached_only);
     if (!cached_only) p->no_gpl = !p->lib_pr[1] || !p->lib_fs;
     t_driver_cache_only = was;
+    prog_modules_drop(p);
 }
 
 // ---- shader preparation: translate the game archives and prepare their pipeline libraries before a fresh install boots.
@@ -8222,7 +8439,7 @@ static int warm_worker(void *arg) {
         // programs the game sets up at start, all at low priority, held the first frame until the warm-up ended -
         // 42 s instead of 20 with the old warm-up. A scene warming up waits for its builds: the same.)
         uint64_t w0 = 0;
-        while (atomic_load(&j->bg) && !atomic_load(&j->stop) && (atomic_load(&g_shader_jobs) > 0 || sync_shaders())) {
+        while (atomic_load(&j->bg) && !atomic_load(&j->stop) && (atomic_load(&g_shader_jobs) > 0 || builds_block())) {
             if (!w0) w0 = plat_now_ns();
             SDL_Delay(2);
         }
@@ -9077,8 +9294,20 @@ static const NvnTexEntry *shader_texture_entry(int stage, ShaderTexture *st_) {
     return &((NvnTexEntry *)st.tpool->entries)[tic];
 }
 
+// texture_info's memo: a texture's image view, for the frame
+// (4096: a view of New Donk City binds ~700 textures, and in 1024 places by their addresses' low bits many pushed each
+// other out at every draw)
+#define TEX_MEMO 4096
+typedef struct __attribute__((aligned(64))) { NvnTexture *tex; uint64_t vh, frame; uint32_t gen; uint8_t type, has_view; VkImageView view; } TexMemo;
+static TexMemo tex_memo[TEX_MEMO], tex_memo_replay[TEX_MEMO];
+static uint32_t tex_memo_slot(const NvnTexture *t, uint64_t vh, uint8_t type) {
+    return (uint32_t)((((uintptr_t)t >> 4) + vh + (uint64_t)type * 0xC2B2AE3D27D4EB4Full) * 0x9E3779B97F4A7C15ull >> 52) & (TEX_MEMO - 1);
+}
+static NvnTexture *draw_tex[64];  // (the draw's textures: draw_ asks for what is known of them before it needs it)
+static int ndraw_tex;
 static void resolve_feedback(Prog *pr) {
     nfeedback = 0;
+    ndraw_tex = 0;
     static int off = -1;
     if (off < 0) off = getenv("ODYSSEY_NO_FEEDBACK") != NULL;
     if (off) return;
@@ -9086,6 +9315,11 @@ static void resolve_feedback(Prog *pr) {
     for (int sg = 0; sg < 2; sg++)
         for (int i = 0; i < infos[sg]->ntex; i++) {
             NvnTexture *t = shader_texture_object(sg, &infos[sg]->tex[i]);
+            if (t && ndraw_tex < 64) {
+                draw_tex[ndraw_tex++] = t;
+                __builtin_prefetch(&t->backend);
+                __builtin_prefetch(&tex_memo[tex_memo_slot(t, 0, (uint8_t)infos[sg]->tex[i].type)]);  // (texture_info: most have no view)
+            }
             if (!is_attachment(t)) continue;
             if (pclear.active) flush_pending_clear();  // (read by this draw: cleared before the copy or the read in place)
             if (feedback_disjoint(t, shader_texture_entry(sg, &infos[sg]->tex[i]))) {
@@ -9579,6 +9813,7 @@ static bool gmem_import(uint64_t size) {
     VkBuffer buf;
     VkDeviceMemory mem;
     VkMemoryAllocateInfo ai = {0};
+    uint64_t t0 = plat_now_ns();
     if (!gmem_import_range(0, size, &buf, &mem, &ai.memoryTypeIndex)) return false;
     VkMemoryHostPointerPropertiesEXT mp = {.memoryTypeBits = 1u << ai.memoryTypeIndex};
     if (gmem_buf) {  // the heap grew: the old import may still be in use by submitted work
@@ -9594,8 +9829,8 @@ static bool gmem_import(uint64_t size) {
     VkPhysicalDeviceMemoryProperties pm;
     vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &pm);
     uint32_t heap = pm.memoryTypes[ai.memoryTypeIndex].heapIndex;
-    LOG("[vk] guest heap imported for shader global memory: %llu MB (memory type %u of types %#x, heap %u %s of %llu MB)\n",
-        (unsigned long long)(size >> 20), ai.memoryTypeIndex, mp.memoryTypeBits, heap,
+    LOG("[vk] guest heap imported for shader global memory: %llu MB in %.0f ms (memory type %u of types %#x, heap %u %s of %llu MB)\n",
+        (unsigned long long)(size >> 20), (plat_now_ns() - t0) / 1e6, ai.memoryTypeIndex, mp.memoryTypeBits, heap,
         pm.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT ? "gpu" : "sys",
         (unsigned long long)(pm.memoryHeaps[heap].size >> 20));
     return true;
@@ -9837,6 +10072,22 @@ static void gmem_ready(void) {
         LOG("[vk] guest heap import failed (%llu MB): shader global memory reads return zero\n", (unsigned long long)(want >> 20));
         off = 1;
     }
+}
+
+// The whole heap's import at the start: as the game sets up NVN (objects.c nvnDeviceInitialize), when its main thread is
+// the only one it has. On Windows an import can lose a byte another thread writes at that moment, always the first of a
+// 4 KB page (tools/test_memory_import.c, 2026-12-23: 13 in 12 imports of 3 GB with 16 threads writing, none without an
+// import; NVIDIA and AMD alike. It fits how Windows checks pages before it locks them for a driver: the first byte of each
+// is read and written back). The import was made at the first draw that needed it, ~0.5 s in which the loading thread
+// unpacked the effects (EffectPtcl.szs, 70 MB). A byte of the packed file lost there puts all that follows some 550 bytes
+// off, and the game crashed as it set the effects up (nn::util::RelocationTable::Relocate; 1.0.0 on 2026-12-15, 1.4.1 on
+// 2026-12-23: 1 start in about 50). Windows of the heap (gwin_span: AMD, Intel, Low GPU memory mode) still are imported as
+// they are needed: two of 16 MB in a session.
+void vk_gmem_early(void) {
+    if (!kernel_heap_size() || gmem_buf) return;
+    vk_render_lock();
+    gmem_ready();
+    vk_render_unlock();
 }
 
 static VkDescriptorBufferInfo gmem_info(void) {
@@ -10590,13 +10841,12 @@ static void texture_info(int stage, ShaderInfo *si, int i, VkDescriptorImageInfo
             static int nomemo = -1;
             if (nomemo < 0) nomemo = getenv("ODYSSEY_VK_NO_TEX_MEMO") != NULL;
             // (a replay drawing into twins, textures.c: its own memo, valid until the next twin starts - reads move to it)
-            static struct { NvnTexture *tex; uint64_t vh, frame; uint32_t gen; uint8_t type, has_view; VkImageView view; } memo_g[1024], memo_r[1024];
             extern __thread bool g_twin_redirect;
             extern uint32_t vk_twin_epoch;
-            __typeof__(memo_g[0]) *memo = g_twin_redirect ? memo_r : memo_g;
+            TexMemo *memo = g_twin_redirect ? tex_memo_replay : tex_memo;
             uint64_t vh = e->has_view ? hash_words(0, &e->view, sizeof e->view) : 0,
                      frame = g_twin_redirect ? vk_twin_epoch : vk_frame_counter();
-            uint32_t ms = (uint32_t)((((uintptr_t)e->tex >> 4) ^ vh ^ (uint64_t)st_->type * 0x9E3779B97F4A7C15ull) & 1023);
+            uint32_t ms = tex_memo_slot(e->tex, vh, (uint8_t)st_->type);
             if (!nomemo && memo[ms].tex == e->tex && memo[ms].vh == vh && memo[ms].frame == frame && memo[ms].gen == vk_view_gen &&
                 memo[ms].type == st_->type && memo[ms].has_view == e->has_view) {
                 view = memo[ms].view;
@@ -10757,15 +11007,42 @@ static void sbcopy_select(int stage, const ShaderInfo *si) {
 }
 
 static bool om_draw;  // (object_motion.c) this draw's vertex blocks are noted
-static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t set, int stage, ShaderInfo *si, const float *rscale_row0,
-                                 const float tint[8], uint32_t gx, uint32_t gy, uint32_t gz, const VkDescriptorImageInfo *pre_ii,
-                                 const VkImageView *storage_views) {
-    VkDescriptorSet ds = VK_NULL_HANDLE;  // allocated on set-cache miss (or on recording thread in dq_mode)
+// A stage's descriptor set in two steps: stage_set gathers it and asks for its place in the table of this submission's
+// sets, stage_set_end looks there. A draw does other work in between (the other stage, the indices, the vertices): the
+// lookup found its entry on the way from memory each time, 3.6% of a Steam Deck's render thread in New Donk City.
+typedef struct { uint64_t h, seq; Sub *s; VkDescriptorSet ds; } SetEnt;
+static __attribute__((aligned(64))) SetEnt setc[8192];
+static struct SetWork {
     VkWriteDescriptorSet w[MAX_BIND];
     VkDescriptorBufferInfo bi[MAX_BIND];
     VkDescriptorImageInfo ii[MAX_BIND];
+    VkDescriptorSetLayout layout;
+    VkDescriptorSet given;  // (recorded for the recording thread: nothing to look up)
+    uint64_t h;             // (0: the table is off)
+    int n;
+} set_work[2];
+static VkDescriptorSet stage_set_end(int work) {
+    struct SetWork *k = &set_work[work];
+    if (k->given) return k->given;
+    Sub *cs = sub();
+    SetEnt *e = &setc[(uint32_t)(k->h ^ (k->h >> 32)) & 8191];
+    if (k->h && e->h == k->h && e->s == cs && e->seq == cs->seq && e->ds) return e->ds;
+    VkDescriptorSet ds = vk_alloc_set(k->layout);
+    for (int i = 0; i < k->n; i++) k->w[i].dstSet = ds;
+    if (k->n) vkUpdateDescriptorSets(g_vk.dev, (uint32_t)k->n, k->w, 0, NULL);
+    if (k->h) e->h = k->h, e->s = cs, e->seq = cs->seq, e->ds = ds;
+    return ds;
+}
+static void stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t set, int stage, ShaderInfo *si, const float *rscale_row0,
+                                 const float tint[8], uint32_t gx, uint32_t gy, uint32_t gz, const VkDescriptorImageInfo *pre_ii,
+                                 const VkImageView *storage_views) {
+    VkDescriptorSet ds = VK_NULL_HANDLE;  // allocated on set-cache miss (or on recording thread in dq_mode)
     int n = 0;
     int sg = stage == 1 ? 1 : 0;
+    struct SetWork *work = &set_work[sg];
+    VkWriteDescriptorSet *w = work->w;
+    VkDescriptorBufferInfo *bi = work->bi;
+    VkDescriptorImageInfo *ii = work->ii;
     if (si->uses_gmem) { gmem_ready(); if (gwin_state == 1 || gslide_on()) gwin_select(stage); if (stage < 2) sbcopy_select(stage, si); }  // (before cbuf 0: its addresses)
     for (int i = 0; i < p->nbinds; i++) {
         VkBindingInfo *b = &p->binds[i];
@@ -10860,40 +11137,29 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
         w[n].pBufferInfo = &bi[n];
         n++;
     }
-    if (dq_mode) { D_set_writes(set, layout, w, (uint32_t)n); return (VkDescriptorSet)(uintptr_t)(set + 1); }
+    work->layout = layout, work->n = n, work->h = 0, work->given = VK_NULL_HANDLE;
+    if (dq_mode) { D_set_writes(set, layout, w, (uint32_t)n); work->given = (VkDescriptorSet)(uintptr_t)(set + 1); return; }
     // Share the per-submission descriptor-set hash cache on the default non-dq path too (cuts ~40-70% of vkAllocate/UpdateDescriptorSets)
     static int cache_on = -1;
     if (cache_on < 0) { const char *e = getenv("ODYSSEY_SET_CACHE"); cache_on = !e || !*e || atoi(e) != 0; }
-    static struct { uint64_t h, seq; Sub *s; VkDescriptorSet ds; } setc[8192];
-    Sub *cs = sub();
     uint64_t h = 0;
-    uint32_t ci = 0;
     if (cache_on) {
-        // (AVX-512, wide512.h: the same words laid out in a row and hashed 64 bytes a step - hash_words' one multiply
-        // after the other per 8 bytes was 1.3% of the render thread in New Donk City. The cache is this run's only.)
+        // (the words laid out in a row, for run_hash: hash_words' one multiply after the other per 8 bytes was 1.3% of
+        // the render thread in New Donk City. The cache is this run's only.)
         uint64_t kw[2 + 4 * MAX_BIND], *k = kw + 2;
-        bool wide = wide512_on();
         kw[0] = (uint64_t)(uintptr_t)layout, kw[1] = (uint64_t)n;
-        if (!wide) h = hash_words(0x5e75e75e75e75e75ull, kw, 16);
-        for (int i = 0; i < n; i++, k += wide ? 4 : 0) {
+        for (int i = 0; i < n; i++, k += 4) {
             bool img = w[i].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
                        w[i].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             k[0] = (uint64_t)w[i].dstBinding << 32 | w[i].descriptorType;
             if (img) k[1] = (uint64_t)(uintptr_t)w[i].pImageInfo->sampler, k[2] = (uint64_t)(uintptr_t)w[i].pImageInfo->imageView,
                      k[3] = w[i].pImageInfo->imageLayout;
             else k[1] = (uint64_t)(uintptr_t)w[i].pBufferInfo->buffer, k[2] = w[i].pBufferInfo->offset, k[3] = w[i].pBufferInfo->range;
-            if (!wide) h = hash_words(h, k, 4 * sizeof *k);
         }
-        if (wide) h = wide512_hash_avx512(kw, (size_t)(2 + 4 * n) * sizeof *kw, 0x5e75e75e75e75e75ull).lo;
-        h |= 1;
-        ci = (uint32_t)(h ^ (h >> 32)) & 8191;
-        if (setc[ci].h == h && setc[ci].s == cs && setc[ci].seq == cs->seq && setc[ci].ds) return setc[ci].ds;
+        h = run_hash(kw, (size_t)(2 + 4 * n) * sizeof *kw, 0x5e75e75e75e75e75ull).lo | 1;
+        work->h = h;
+        __builtin_prefetch(&setc[(uint32_t)(h ^ (h >> 32)) & 8191]);
     }
-    ds = vk_alloc_set(layout);
-    for (int i = 0; i < n; i++) w[i].dstSet = ds;
-    if (n) vkUpdateDescriptorSets(g_vk.dev, (uint32_t)n, w, 0, NULL);
-    if (cache_on) setc[ci].h = h, setc[ci].s = cs, setc[ci].seq = cs->seq, setc[ci].ds = ds;
-    return ds;
 }
 
 // ================================================================== compute
@@ -11020,7 +11286,7 @@ static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
     g_draw_relaxed = false;
     if (!st.program || !gx || !gy || !gz) return;
     CsProg *cp = compute_program(st.program);
-    if (!cp || !built(&cp->p.state, NULL)) { stat_skipped++; return; }
+    if (!cp || !built(&cp->p.state, NULL, NULL)) { stat_skipped++; return; }
     if (cp->split_x && gx > g_vk.props.limits.maxComputeWorkGroupCount[0] / 3) { stat_skipped++; return; }
     {   // ODYSSEY_SKIP_CS=<code address hex> | all (debug): skip that compute shader's dispatches, to see what it does
         static uint64_t skip = ~0ull;
@@ -11108,7 +11374,8 @@ static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
         LOG("\n");
     }
     if (cp->si->uses_gmem_map) gfast_prepare(cb);
-    VkDescriptorSet ds = stage_set(&cp->p, cp->p.set_layout[0], 0, 5, cp->si, NULL, NULL, gx, gy, gz, NULL, storage_views);
+    stage_set(&cp->p, cp->p.set_layout[0], 0, 5, cp->si, NULL, NULL, gx, gy, gz, NULL, storage_views);
+    VkDescriptorSet ds = stage_set_end(0);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, cp->pipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, cp->p.layout, 0, 1, &ds, 0, NULL);
     vk_checkpoint(cb, "dispatch cs=%llx %ux%ux%u gmem %d", (unsigned long long)st.program->stages[5].code_addr, gx, gy, gz,
@@ -11407,6 +11674,27 @@ static bool comp_inputs(const Prog *pr, const NvnTexture *picture, CompInputs *i
     return true;
 }
 
+// What a draw reads of its program, asked for when the program is bound: by the program object, as its last draw found it
+static __attribute__((aligned(64))) struct { const NvnProgram *np; const Prog *pr; const ShaderInfo *vi, *fi; } prog_soon[1024];
+static uint32_t prog_soon_slot(const NvnProgram *np) { return (uint32_t)((uintptr_t)np * 0x9E3779B97F4A7C15ull >> 54); }
+static void prog_coming(const NvnProgram *np) {
+    uint32_t i = prog_soon_slot(np);
+    if (!np || prog_soon[i].np != np) return;
+    const Prog *p = prog_soon[i].pr;
+    __builtin_prefetch((const char *)np + 0xf0);
+    __builtin_prefetch(&p->vi), __builtin_prefetch(&p->drawn), __builtin_prefetch(&p->set_layout[0]);
+    __builtin_prefetch(&p->binds[0]), __builtin_prefetch((const char *)&p->binds[0] + 64);
+    for (int s = 0; s < 2; s++) {
+        const ShaderInfo *si = s ? prog_soon[i].fi : prog_soon[i].vi;
+        __builtin_prefetch(si), __builtin_prefetch(&si->ntex), __builtin_prefetch(&si->attr_mask);
+    }
+}
+static void prog_drawn_with(const NvnProgram *np, const Prog *p) {
+    uint32_t i = prog_soon_slot(np);
+    if (prog_soon[i].np == np && prog_soon[i].pr == p) return;
+    prog_soon[i].np = np, prog_soon[i].pr = p, prog_soon[i].vi = p->vi, prog_soon[i].fi = p->fi;
+}
+
 static void draw_(CmdRec *r, bool indexed) {
     if (prof) prof_tp_ = SDL_GetTicksNS();
     g_draw_relaxed = false;
@@ -11564,9 +11852,10 @@ static void draw_(CmdRec *r, bool indexed) {
     // Pipeline replay only needs the program's published metadata. A ready pipeline can draw while the
     // new program instance is still restoring its own libraries.
     bool lookup_warmed = pipe_prewarm_enabled && (program_step == PSTEP_LIBS || program_step == PSTEP_LIBSING);
-    if (!pr || (!lookup_warmed && !(pr->huge ? atomic_load(&pr->state) == 1 : built(&pr->state, pr)))) {
+    if (!pr || (!lookup_warmed && !(pr->huge ? atomic_load(&pr->state) == 1 : built(&pr->state, pr, &pr->hold)))) {
         stat_skipped++;
         if (pr && atomic_load(&pr->state) == 2) prog_tell_failure(pr);
+        else if (pr) prog_missed(pr);
         bool t3d = st.rt.ncolor && st.rt.color[0] && st.rt.color[0]->depth > 1;
         static int n3d;
         if (g_debug_frame || (t3d && n3d++ < 20))
@@ -11623,6 +11912,7 @@ static void draw_(CmdRec *r, bool indexed) {
         if (g_debug_frame && ENV_ON("ODYSSEY_LOG_FSHASH")) LOG("[fshash] fs=%llx hash %016llx\n", (unsigned long long)fs, (unsigned long long)last_hash);
         g_cur_fs_hash = last_hash;
     }
+    prog_drawn_with(st.program, pr);
     if (shadow_pass_extra(false)) return;
     if (repeat_draw(pr, r, indexed)) return;
     if (g_interp_log) {  // (frame interpolation, runtime/nvn/interp.c: the draw's identity across frames)
@@ -11725,8 +12015,8 @@ static void draw_(CmdRec *r, bool indexed) {
     k.depth = pass_depth;
     k.stencil = pass_stencil;
     k.samples = pass_samples;
-    for (int i = 0; i < 32; i++) {
-        if (!(pr->vi->attr_mask & (1u << i))) continue;
+    for (uint32_t left = pr->vi->attr_mask; left; left &= left - 1) {
+        int i = __builtin_ctz(left);
         k.attr_mask |= 1u << i;
         uint32_t a = i < st.nattrib ? st.attrib[i] : 0x2E;
         uint32_t fmt = a & 0xFF, stream = (a >> 8) & 0x1F, off = a >> 13;
@@ -11776,14 +12066,14 @@ static void draw_(CmdRec *r, bool indexed) {
     PipeKey pk = k;
     canonicalize_pipe_key(&pk);
     recordable = pipe_prewarm_enabled && pr->spv_key[0] && pr->spv_key[1];
-    // AVX-512 (wide512.h): the key's hash - ph, which pipe_tab and the saved first-scene keys are named by, so its
-    // value has to stay hash_words' - remembered under a 128-bit hash of the whole key made 64 bytes a step. A key
+    // The key's hash - ph, which pipe_tab and the saved first-scene keys are named by, so its value has to stay
+    // hash_words' - remembered under a 128-bit hash of the whole key made several words a step (run_hash). A key
     // seen before skips the recipe's copy and its ~90 multiplies one after the other (2.7% of the render thread in
     // New Donk City). What ph is made from besides the key - the program's SPIR-V names and size class - is compared.
     static struct { uint64_t lo, hi, ph, spv[2]; uint32_t huge; bool recordable; } pipe_memo[4096], *pm;
-    pm = NULL;
-    if (wide512_on()) {
-        Wide128 wh = wide512_hash_avx512(&pk, sizeof pk, recordable);
+    _Static_assert(sizeof pk % 8 == 0, "run_hash takes whole words");
+    {
+        Wide128 wh = run_hash(&pk, sizeof pk, recordable);
         pm = &pipe_memo[wh.lo & 4095];
         if (pm->ph && pm->lo == wh.lo && pm->hi == wh.hi && pm->recordable == recordable &&
             (!recordable || (pm->spv[0] == pr->spv_key[0] && pm->spv[1] == pr->spv_key[1] && pm->huge == (uint32_t)pr->huge)))
@@ -11794,7 +12084,7 @@ static void draw_(CmdRec *r, bool indexed) {
         if (recordable) recipe = pipe_recipe(&pk), recipe_made = true;
         ph = recordable ? pipe_recipe_hash(&recipe) : hash_words(0xcbf29ce484222325ull, &pk, sizeof pk);
         if (!ph) ph = 1;
-        if (pm) pm->ph = ph, pm->spv[0] = pr->spv_key[0], pm->spv[1] = pr->spv_key[1], pm->huge = (uint32_t)pr->huge, pm->recordable = recordable;
+        pm->ph = ph, pm->spv[0] = pr->spv_key[0], pm->spv[1] = pr->spv_key[1], pm->huge = (uint32_t)pr->huge, pm->recordable = recordable;
     }
     // Lock-free fast-path lookup in pipe_tab: warm_worker only inserts (never removes) keys, and publishes
     // pipe_tab[slot].pipe after key, so draw_() never has to acquire warm_lock on cache hits during background warmup.
@@ -11817,7 +12107,7 @@ static void draw_(CmdRec *r, bool indexed) {
             if (warm_bg) pthread_mutex_unlock(&warm_lock);
             goto have_pipe;
         }
-        if (lookup_warmed && !(pr->huge ? atomic_load(&pr->state) == 1 : built(&pr->state, pr))) {
+        if (lookup_warmed && !(pr->huge ? atomic_load(&pr->state) == 1 : built(&pr->state, pr, &pr->hold))) {
             if (warm_bg) pthread_mutex_unlock(&warm_lock);
             stat_skipped++;
             return;
@@ -11894,7 +12184,7 @@ static void draw_(CmdRec *r, bool indexed) {
         else run_job(build_pipeline, pp);
     }
 have_pipe:
-    if (!(pr->huge || pp->async_link ? atomic_load(&pp->state) == 1 : built(&pp->state, pr))) { stat_skipped++; return; }
+    if (!(pr->huge || pp->async_link ? atomic_load(&pp->state) == 1 : built(&pp->state, pr, &pp->hold))) { stat_skipped++; return; }
     if (recordable && !pp->recorded) {
         if (!recipe_made) {  // (its hash came from pipe_memo)
             PipeKey rk = k;
@@ -12040,8 +12330,8 @@ have_pipe:
         VkVertexInputBindingDescription2EXT vb[17];
         VkVertexInputAttributeDescription2EXT va[32];
         uint32_t nb = 0, na = 0;
-        for (uint32_t s = 0; s < 17; s++) {
-            if (!(k.used_streams & (1u << s))) continue;
+        for (uint32_t left = k.used_streams; left; left &= left - 1) {
+            uint32_t s = (uint32_t)__builtin_ctz(left);
             bool inst = k.divisor[s] != 0;
             uint32_t div = inst ? (k.divisor[s] > 1 && !g_vk.divisor ? 1 : k.divisor[s]) : 1;
             vb[nb++] = (VkVertexInputBindingDescription2EXT){
@@ -12050,8 +12340,8 @@ have_pipe:
                 .inputRate = inst ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX,
                 .divisor = div};
         }
-        for (int i = 0; i < 32; i++) {
-            if (!(k.attr_mask & (1u << i))) continue;
+        for (uint32_t left = k.attr_mask; left; left &= left - 1) {
+            int i = __builtin_ctz(left);
             va[na++] = (VkVertexInputAttributeDescription2EXT){
                 .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT,
                 .location = (uint32_t)i, .binding = k.attr_bind[i],
@@ -12082,7 +12372,11 @@ have_pipe:
 #ifndef __APPLE__
     om_draw = dw && native && mode != 0 && !g_interp_replaying && vk_om_begin(st.rt.depth->backend, pr->vi, renderer_present_count());
 #endif
-    VkDescriptorSet vset = stage_set(pr, pr->set_layout[0], 0, 0, pr->vi, NULL, NULL, 0, 0, 0, NULL, NULL);
+    for (int i = 0; i < ndraw_tex; i++) {  // (their images' states: texture_info, after the vertex set)
+        const char *b = draw_tex[i]->backend;
+        if (b) __builtin_prefetch(b + 64), __builtin_prefetch(b + 128);
+    }
+    stage_set(pr, pr->set_layout[0], 0, 0, pr->vi, NULL, NULL, 0, 0, 0, NULL, NULL);
     PROF_ADD(prof_sets);
     VkDescriptorImageInfo fii[64];
     uint64_t prof_tx_ = prof ? SDL_GetTicksNS() : 0;
@@ -12307,10 +12601,8 @@ have_pipe:
     apply_scissor();
     float rs0[4] = {vp_sx, vp_sy, vp_ox, vp_oy};
     uint64_t prof_t1_ = prof ? SDL_GetTicksNS() : 0;
-    VkDescriptorSet fset = stage_set(pr, pr->set_layout[1], 1, 1, pr->fi, rs0, tint, 0, 0, 0, fii, NULL);
+    stage_set(pr, pr->set_layout[1], 1, 1, pr->fi, rs0, tint, 0, 0, 0, fii, NULL);
     if (prof) prof_sets += SDL_GetTicksNS() - prof_t1_;
-    VkDescriptorSet sets[2] = {vset, fset};
-    D_bind_sets(cb, pr->layout, sets[0], sets[1]);  // (always new sets)
     if (pr->vi->uses_gmem_store) vc_mark_sbufs(0), vk_note_guest_write_k(3);
     if (pr->fi->uses_gmem_store) vc_mark_sbufs(1), vk_note_guest_write_k(4);
 
@@ -12405,8 +12697,8 @@ have_pipe:
     }
 
     // ---- vertex streams: the range this draw can read, copied once per submission
-    for (int s = 0; s < 17; s++) {
-        if (!(k.used_streams & (1u << s))) continue;
+    for (uint32_t left = k.used_streams; left; left &= left - 1) {
+        int s = __builtin_ctz(left);
         VkSpan sp;
         if (s == ZERO_BINDING) {
             static const float zero[4] = {0, 0, 0, 1};
@@ -12445,6 +12737,10 @@ have_pipe:
 
     if (prof) prof_vtx += SDL_GetTicksNS() - prof_t2_;
     // ---- draw
+    prof_t1_ = prof ? SDL_GetTicksNS() : 0;
+    VkDescriptorSet vset = stage_set_end(0), fset = stage_set_end(1);
+    D_bind_sets(cb, pr->layout, vset, fset);
+    if (prof) prof_sets += SDL_GetTicksNS() - prof_t1_;
     if (g_vk.checkpoints)
         vk_checkpoint(cb, "draw%s vs=%llx fs=%llx count %u inst %u rt %d %ux%u f%#x", use_index ? " indexed" : "",
                       (unsigned long long)st.program->stages[0].code_addr, (unsigned long long)st.program->stages[1].code_addr,
@@ -14323,7 +14619,9 @@ int vk_stereo_mode(void) {
     return m > STEREO_OFF && m < STEREO_COUNT ? m : STEREO_OFF;
 }
 // The window itself shows two pictures (the menu and overlays go into both halves: device.c overlay_draw)
-bool vk_stereo_window_split(void) { int m = vk_stereo_mode(); return m == STEREO_SBS || m == STEREO_OU; }
+bool vk_stereo_window_split(void) { int m = vk_stereo_mode(); return m == STEREO_SBS || m == STEREO_OU || m == STEREO_SBS_FULL; }
+// The width one eye's picture has in a window of w (full-width side by side: half of it; else all of it, squeezed after)
+uint32_t vk_stereo_eye_width(uint32_t w) { return vk_stereo_mode() == STEREO_SBS_FULL ? w / 2 : w; }
 static TexBackend g_stereo_left;
 static bool g_stereo_left_valid;
 static const float g_flat_pv[8] = {0, 0, 0, 0, 0, 0, 1, 1};  // (a kept picture: no flip, no crop)
@@ -14422,6 +14720,9 @@ void vk_present_draw_eyes(VkCommandBuffer cb, TexBackend *b, float vx, float vy,
     if (mode == STEREO_SBS) {
         present_view(cb, left, vx * 0.5f, vy, vw * 0.5f, vh, lpv);
         present_view(cb, right, (W + vx) * 0.5f, vy, vw * 0.5f, vh, pv);
+    } else if (mode == STEREO_SBS_FULL) {  // (v is in one half already: device.c frame_placement)
+        present_view(cb, left, vx, vy, vw, vh, lpv);
+        present_view(cb, right, (float)vk_stereo_eye_width(g_vk.sc_extent.width) + vx, vy, vw, vh, pv);
     } else {
         present_view(cb, left, vx, vy * 0.5f, vw, vh * 0.5f, lpv);
         present_view(cb, right, vx, (H + vy) * 0.5f, vw, vh * 0.5f, pv);
@@ -14463,7 +14764,7 @@ void vk_ui_stereo_draw(VkCommandBuffer cb, VkImageView ui, uint32_t w, uint32_t 
     vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, post_layout, 0, 1, &ds, 0, NULL);
-    bool sbs = vk_stereo_mode() == STEREO_SBS;
+    bool sbs = vk_stereo_mode() != STEREO_OU;  // (full width: the UI's image is half as wide, so nothing is squeezed)
     float pc[8] = {1.0f / w, 1.0f / h, (float)w, (float)h, sbs ? 1.0f : 0.0f};
     vkCmdPushConstants(cb, post_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32, pc);
     for (int half = 0; half < 2; half++) {
@@ -14478,14 +14779,8 @@ void vk_ui_stereo_draw(VkCommandBuffer cb, VkImageView ui, uint32_t w, uint32_t 
     vkCmdSetViewport(cb, 0, 1, &full);
 }
 
-// Screenshot of a game texture (presented crop applied to build/frame_* shots), via the present shader into RGBA8.
-void renderer_save_texture_tex(TexBackend *b, const char *path) {
-    if (!b || !b->image || (b->aspect & ~VK_IMAGE_ASPECT_COLOR_BIT)) return;
-    extern const float *vk_shot_crop(void);
-    float crop[4] = {0, 0, 1, 1};
-    if (strstr(path, "frame_")) memcpy(crop, vk_shot_crop(), sizeof crop);
-    uint32_t w = (uint32_t)(b->width * crop[2]), h = (uint32_t)(b->height * crop[3]);
-    if (!w || !h) return;
+// A picture through the present shader (pv: its parameters) into an RGBA8 image of its own, w x h, and that as a PNG.
+static void save_view(VkImageView src, uint32_t w, uint32_t h, const float pv[8], const char *path) {
     vk_end_pass();
     VkImage img;
     VmaAllocation mem;
@@ -14507,7 +14802,7 @@ void renderer_save_texture_tex(TexBackend *b, const char *path) {
                         (VkExtent2D){w, h}, VK_ATTACHMENT_LOAD_OP_CLEAR, zero4);
     VkPipeline p = present_pipeline(VK_FORMAT_R8G8B8A8_UNORM);
     VkDescriptorSet ds = vk_alloc_set(present_set_layout);
-    VkDescriptorImageInfo ii = {vk_default_sampler(true), raw_view(b), VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo ii = {vk_default_sampler(true), src, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet wr = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = ds, .dstBinding = 0, .descriptorCount = 1,
                                .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
     vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
@@ -14517,7 +14812,6 @@ void renderer_save_texture_tex(TexBackend *b, const char *path) {
     VkRect2D sc = {{0, 0}, {w, h}};
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdSetScissor(cb, 0, 1, &sc);
-    float pv[8] = {renderer_origin_lower_left() && !strstr(path, "window") ? 1.0f : 0.0f, 0, 0, 0, crop[0], crop[1], crop[2], crop[3]};
     vkCmdPushConstants(cb, present_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 32, pv);
     static const float neutral[16] = {0};  // (a game texture as SDR bytes: no Colour settings)
     vkCmdPushConstants(cb, present_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 32, 64, neutral);
@@ -14532,6 +14826,30 @@ void renderer_save_texture_tex(TexBackend *b, const char *path) {
     vk_save_png(path, out.ptr, w, h);
     vkDestroyImageView(g_vk.dev, tv, NULL);
     vmaDestroyImage(g_vk.vma, img, mem);
+}
+
+// Screenshot of a game texture (presented crop applied to build/frame_* shots)
+void renderer_save_texture_tex(TexBackend *b, const char *path) {
+    if (!b || !b->image || (b->aspect & ~VK_IMAGE_ASPECT_COLOR_BIT)) return;
+    extern const float *vk_shot_crop(void);
+    float crop[4] = {0, 0, 1, 1};
+    if (strstr(path, "frame_")) memcpy(crop, vk_shot_crop(), sizeof crop);
+    uint32_t w = (uint32_t)(b->width * crop[2]), h = (uint32_t)(b->height * crop[3]);
+    if (!w || !h) return;
+    float pv[8] = {renderer_origin_lower_left() && !strstr(path, "window") ? 1.0f : 0.0f, 0, 0, 0, crop[0], crop[1], crop[2], crop[3]};
+    save_view(raw_view(b), w, h, pv, path);
+}
+
+// (the player's screenshot, #124; the render thread, after the present) The game's picture b as just presented - its
+// anti-aliasing and HUD in it - at its own size, for when that is larger than the window (a higher internal
+// resolution). false: nothing to save, the window's picture has to do.
+bool vk_save_presented(TexBackend *b, const char *path) {
+    if (!g_present_last || !b || !b->image || g_vk.sc_hdr) return false;
+    uint32_t w = (uint32_t)lroundf(b->width * g_present_last_pv[6]), h = (uint32_t)lroundf(b->height * g_present_last_pv[7]);
+    if (!w || !h) return false;
+    save_view(g_present_last, w, h, g_present_last_pv, path);
+    LOG("[input] screenshot at the game's resolution: %ux%u\n", w, h);
+    return true;
 }
 
 // ================================================================== executor (renderer.m exec_list)
@@ -14600,13 +14918,52 @@ static void paint_ask_poll(uint64_t seq) {
     if (renderer_paint_upload_pending()) return;
     rq_ask_mid_serve(seq);
 }
+// Looks ahead in a list that calls others. The game's lists are three deep: one for the frame, ~420 it calls, and ~3,150
+// short ones those call (New Donk City), one a call - with a wait for memory at each: what is remembered of the list, then
+// its first command. That was 10% of a Steam Deck's render thread there (perf, 2026-12-23). So the calls a dozen commands
+// on are asked for (cmd_list_soon), and the commands of the list two calls on (cmd_list_records_soon).
+typedef struct { const CmdRec *at; uint32_t lead, seen, run; uint64_t h[16]; } Scout;
+static void scout_go(Scout *s, uint32_t steps) {
+    for (; steps && s->at && s->lead < 12; steps--) {
+        const CmdRec *a = s->at;
+        __builtin_prefetch((const char *)a + 512);
+        if (a->op == CMD_END) { s->at = NULL; break; }
+        if (a->op == CMD_JUMP) { s->at = (const CmdRec *)(uintptr_t)a->x[0]; continue; }
+        if (a->op == CMD_CALL && a->x[0] == 1) {
+            uint64_t h = *(const uint64_t *)(const void *)a->extra;
+            cmd_list_soon(h);
+            s->h[s->seen++ & 15] = h;
+        }
+        s->at = (const CmdRec *)((const char *)a + a->size), s->lead++;
+    }
+}
+static void scout_call(Scout *s, bool calls) {  // (a call of one list is about to run; calls: such a list calls others itself)
+    if (!s->run++ && s->seen > 1) cmd_list_records_soon(s->h[1]);
+    if (s->run + 1 < s->seen) cmd_list_records_soon(s->h[(s->run + 1) & 15]);
+    if (!calls || s->run >= s->seen) return;
+    const CmdRec *a = cmd_list_records_soon(s->h[s->run & 15]);  // (the next one, asked for a call ago: whom it calls first)
+    for (int i = 0; a && i < 6 && a->op != CMD_END && a->op != CMD_JUMP; i++, a = (const CmdRec *)((const char *)a + a->size))
+        if (a->op == CMD_CALL && a->x[0] == 1) cmd_list_soon(*(const uint64_t *)(const void *)a->extra);
+}
+
 static void exec_list(uint64_t handle, int depth) {
     extern uint64_t rq_ask_waiting(void);
     uint64_t p = (uint64_t)(uintptr_t)cmd_list_quick(handle);  // (records live in host memory: runtime/nvn/cmdbuf.c)
     if (!p) return;
+    Scout scout;
+    if (depth < 2) {
+        scout.at = (const CmdRec *)(uintptr_t)p, scout.lead = scout.seen = scout.run = 0;
+        scout_go(&scout, 12);
+        if (scout.seen) cmd_list_records_soon(scout.h[0]);
+    }
     for (int guard = 0; guard < 10000000; guard++) {
         CmdRec *r = (CmdRec *)(uintptr_t)p;
         void *x = r->extra;
+        __builtin_prefetch((const char *)r + 448), __builtin_prefetch((const char *)r + 512);  // (the commands to come)
+        if (depth < 2) {
+            if (scout.lead) scout.lead--;
+            scout_go(&scout, 2);
+        }
         {   // (a paint map ask waiting: paint_ask_poll)
             uint64_t ask = rq_ask_waiting();
             if (ask) paint_ask_poll(ask);
@@ -14628,15 +14985,15 @@ static void exec_list(uint64_t handle, int depth) {
             const uint64_t *h = x;
             static int logcalls = -1;
             if (logcalls < 0) logcalls = getenv("ODYSSEY_DEBUG_CMDS") != NULL;
+            if (depth < 2 && r->x[0] == 1) scout_call(&scout, !depth);
             for (uint64_t i = 0; i < r->x[0] && depth < 8; i++) {
                 if (g_debug_frame && logcalls) LOG("[cmd] call list %llx (depth %d)\n", (unsigned long long)h[i], depth + 1);
-                cmd_list_prefetch(h, i, r->x[0]);
                 exec_list(h[i], depth + 1);
                 if (g_debug_frame && logcalls) LOG("[cmd] return from %llx\n", (unsigned long long)h[i]);
             }
             break;
         }
-        case CMD_BIND_PROGRAM: st.program = (NvnProgram *)(uintptr_t)r->x[0]; break;
+        case CMD_BIND_PROGRAM: st.program = (NvnProgram *)(uintptr_t)r->x[0]; prog_coming(st.program); break;
         case CMD_UI_MARK: ui_mark = r->x[0] != 0; ui_anchored = r->x[1]; break;
         case CMD_BIND_BLEND: { uint8_t *b = x; memcpy(st.blend[b[0] & 7], b, 8); pipe_state_gen++; break; }
         case CMD_BIND_CHANNEL_MASK: memcpy(&st.channel_mask, x, 4); pipe_state_gen++; break;
@@ -14661,8 +15018,11 @@ static void exec_list(uint64_t handle, int depth) {
                     (unsigned long long)*(const uint64_t *)x);
             break;
         case CMD_BIND_UNIFORM_BUFFERS:
-            for (uint64_t i = 0; i < r->x[2] && r->x[1] + i < 18 && r->x[0] < 6; i++)
-                memcpy(&st.ubuf[r->x[0]][r->x[1] + i], (uint8_t *)x + i * 16, 16);
+            for (uint64_t i = 0; i < r->x[2] && r->x[1] + i < 18 && r->x[0] < 6; i++) {
+                Range *u = &st.ubuf[r->x[0]][r->x[1] + i];
+                memcpy(u, (uint8_t *)x + i * 16, 16);
+                guest_copy_soon(u->addr);
+            }
             break;
         case CMD_BIND_STORAGE_BUFFERS:
             for (uint64_t i = 0; i < r->x[2] && r->x[1] + i < 16 && r->x[0] < 6; i++)
@@ -14903,8 +15263,12 @@ static void prefetch_programs(uint64_t handle, int depth) {
     if (cmd_list_checked(handle)) return;
     bool leaf = true;
     uint64_t p = (uint64_t)(uintptr_t)cmd_list_quick(handle);
+    Scout scout = {0};  // (only what is remembered of the lists: most have been walked)
+    if (depth < 2) scout.at = (const CmdRec *)(uintptr_t)p;
     for (int guard = 0; p && guard < 10000000; guard++) {
         CmdRec *r = (CmdRec *)(uintptr_t)p;
+        if (scout.lead) scout.lead--;
+        scout_go(&scout, 2);
         switch (r->op) {
         case CMD_END:
             if (leaf) cmd_list_set_checked(handle);

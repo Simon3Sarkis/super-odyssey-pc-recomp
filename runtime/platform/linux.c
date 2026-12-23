@@ -8,6 +8,7 @@
 #include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -510,6 +511,9 @@ static bool error_window(const char *text) {
     return true;
 }
 
+static _Atomic int notice_state;   // (plat_fatal_apart) 1: a box of this process's own is up, 2: done
+static _Atomic bool notice_saved;  // (plat_fatal_apart) the crash report is on disk
+
 // An error box that never hangs. Before the game's window: error_window. After it (a crash in play): SDL's message box,
 // which tries zenity first and waits for it to end - and zenity can hang without ever showing a window (seen on
 // SteamOS's desktop). With zenity out of PATH, SDL draws its own X11 box; only if that fails in a Wayland session (no
@@ -518,7 +522,11 @@ void plat_error_box(const char *text) {
     int windows = 0;
     SDL_Window **list = SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetWindows(&windows) : NULL;
     SDL_free(list);
-    if (!windows && error_window(text)) return;
+    if (!windows) {
+        atomic_store(&notice_state, 1);
+        if (error_window(text)) return;
+        atomic_store(&notice_state, 0);
+    }
     const char *path = getenv("PATH");
     char *saved = path ? strdup(path) : NULL;
     setenv("PATH", "", 1);
@@ -543,11 +551,48 @@ void plat_fatal_notice(void) {
     // SDL message box with buttons goes through zenity, which can hang without a window (plat_error_box). The next
     // start's page offers to copy the report's text or show the file instead.
     char report[1200];
-    if (diagnostics_capture_crash(report, sizeof report))
+    if (diagnostics_capture_crash(report, sizeof report)) {
+        atomic_store(&notice_saved, true);
         snprintf(text + l, sizeof text - l, "\n\nA crash report was saved: %s\nThe next start offers to copy its text for a "
                  "bug report.", report);
-    else snprintf(text + l, sizeof text - l, "\n\nLog: %s", g_log_path);
+    } else snprintf(text + l, sizeof text - l, "\n\nLog: %s", g_log_path);
     plat_error_box(text);
+}
+
+// A crash inside malloc (the C library finds its heap damaged and aborts, or a damaged list faults) ends with malloc's
+// lock held: the next malloc on that thread waits for ever, and the report needs several (its files, the box). The game
+// then stood still instead of ending with a report (#304: "malloc(): smallbin double linked list corrupted", the
+// scene-loading thread, no frame for 320 s). So after a signal the report's end (rt_fatal_trace) runs on a thread of its
+// own, started beforehand, that has not used malloc yet: its first one, after the crash, looks for an arena whose lock is
+// free (one used here before would tie it to one of the four). The crashed thread waits for it, 20 s at most unless
+// a box of this process's own is up. SDL's box (the game's window is there) isn't waited for longer: a forked process
+// draws it, which stays when this one ends - and fork takes every arena's lock first, so after a crash of this kind the
+// box never comes and nothing here goes on. The report is on disk by then; the next start offers it.
+static sem_t notice_go;
+static _Atomic bool notice_ready;
+static void (*notice_report)(void);
+static __thread bool in_crash;  // (this thread is in crash_handler's report)
+static void *notice_main(void *a) {
+    (void)a;
+    atomic_store(&notice_ready, true);
+    while (sem_wait(&notice_go) != 0) {}
+    notice_report();
+    atomic_store(&notice_state, 2);
+    return NULL;
+}
+static void notice_thread_start(void) {  // (once)
+    void *warm[4];
+    backtrace(warm, 4);  // (loads the unwinder now: its first use calls malloc, and #304 hung there)
+    pthread_t t;
+    if (sem_init(&notice_go, 0, 0) == 0 && pthread_create(&t, NULL, notice_main, NULL) == 0) pthread_detach(t);
+}
+void plat_fatal_apart(void (*report)(void)) {
+    if (!in_crash || !atomic_load(&notice_ready)) { report(); return; }
+    notice_report = report;
+    sem_post(&notice_go);
+    for (int ms = 0; atomic_load(&notice_state) != 2 && (ms < 20000 || atomic_load(&notice_state) == 1); ms += 20)
+        usleep(20000);
+    if (atomic_load(&notice_state) != 2 && !atomic_load(&notice_saved)) fprintf(stderr, "[fatal] the crash report could not be written\n");
 }
 
 const char *rt_host_fn_name(uint64_t pc, uint64_t *offset);  // runtime/dispatch.c
@@ -611,6 +656,7 @@ static void crash_handler(int sig, siginfo_t *si, void *ctx) {
     if (rt_fault_watch(fa, pc)) return;
     char what[32];
     snprintf(what, sizeof what, "signal %d", sig);
+    in_crash = true;
     rt_fault_report(what, fa, pc, lr);
 }
 
@@ -640,7 +686,10 @@ static void altstack_free(void *p) {
     sigaltstack(&off, NULL);  // (no longer in use by this thread before it goes)
     free(p);
 }
-static void altstack_key_make(void) { pthread_key_create(&altstack_key, altstack_free); }
+static void altstack_key_make(void) {
+    pthread_key_create(&altstack_key, altstack_free);
+    notice_thread_start();
+}
 
 void plat_crash_handler_install(void) {
     pthread_once(&altstack_once, altstack_key_make);

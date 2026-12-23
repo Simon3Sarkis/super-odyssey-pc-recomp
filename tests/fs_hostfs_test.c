@@ -24,6 +24,7 @@
 #include "../runtime/hle.h"
 #include "../runtime/ipc.h"
 #include "../runtime/mods.h"
+#include "../runtime/settings.h"
 #include "../runtime/romfs_read.h"
 
 // services/fs.c's test accessors: the host fd behind an IFile (the guest never sees it) and the reboot hook
@@ -33,6 +34,7 @@ void test_fs_reset(void);
 
 // ---- the rest of the runtime fs.c reaches, none of it on this test's paths
 Game g_game;
+Settings g_settings;
 const char *g_romfs_dir = "";
 
 uint64_t plat_now_ns(void) {
@@ -68,6 +70,8 @@ uint8_t *yaz0_decode(const uint8_t *in, size_t n, size_t *out_n) {
     *out_n = 0;
     return NULL;
 }
+int sarc_message_tags(uint8_t *mod, size_t mod_n, bool v100) { (void)mod, (void)mod_n, (void)v100; return 0; }
+int loose_message_tags(const SarcFile *files, int n, bool v100) { (void)files, (void)n, (void)v100; return 0; }
 uint8_t *yaz0_store(const uint8_t *d, size_t n, const uint8_t *like, size_t *out_n) {
     (void)d, (void)n, (void)like;
     *out_n = 0;
@@ -376,6 +380,28 @@ int main(void) {
 
     snprintf(host, sizeof host, "%s/sdcard", root);
     rmdir(host);
+
+    // ---- save profiles (#312): 1 is save/, 3 save/profile-3/; one picked while playing waits for the next start
+    unsetenv("ODYSSEY_SAVE_DIR");
+    if (chdir(root)) return 2;
+    g_settings.save_profile = 3;
+    for (int step = 0; step < 3; step++) {
+        if (step != 1) test_fs_reset();  // (0, 2: a start)
+        call_init(&c, 18);
+        call_run(&c, fsp);
+        Service *p = c.resp.nobjects == 1 ? c.resp.objects[0] : NULL;
+        call_init(&c, 0);
+        in32(&c, 0), in64(&c, 0);
+        buf(&c, (void *)(step == 1 ? "b.bin" : "a.bin"), sizeof "a.bin", false);
+        if (p) call_run(&c, p), p->on_close(p);
+        g_settings.save_profile = 1;  // (picked while playing)
+        if (step == 0) check(!access("save/profile-3/sdcard/a.bin", F_OK) && access("save/sdcard", F_OK), "profile 3 writes to its own folder only");
+        if (step == 1) check(!access("save/profile-3/sdcard/b.bin", F_OK) && access("save/sdcard", F_OK), "a profile picked while playing changes nothing yet");
+        if (step == 2) check(!access("save/sdcard/a.bin", F_OK), "after the next start profile 1 is save/");
+    }
+    unlink("save/profile-3/sdcard/a.bin"), unlink("save/profile-3/sdcard/b.bin"), unlink("save/sdcard/a.bin");
+    rmdir("save/profile-3/sdcard"), rmdir("save/profile-3"), rmdir("save/sdcard"), rmdir("save");
+    if (chdir("/")) return 2;
     rmdir(root);
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

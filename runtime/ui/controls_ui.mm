@@ -44,6 +44,31 @@ extern "C" void controls_feed(void) {
     {
         int count = 0, cur = 0, pick;
         SDL_JoystickID *pads = SDL_GetGamepads(&count);
+        {   // "Mario's controller": numbered (two of a kind have one name), the numbers of ODYSSEY_CONTROLLER
+            static char label[17][160];
+            const char *mn[17] = {"Any controller"};
+            SDL_JoystickID mid[17] = {0};
+            uint32_t chosen;
+            char name[128];
+            bool on = input_mario_choice(&chosen, name, sizeof name);
+            int mc = 1, mcur = on ? -1 : 0, number = 0;
+            for (int i = 0; i < count && mc < 16; i++) {
+                if (!input_pad_listed(pads[i]) || pads[i] == input_cappy_id()) continue;
+                number++;
+                // (every step on this page counts at once, and the others then do nothing here: only the controller in
+                // use is offered, or a step would take the menu away from the one who makes it. The F1 menu has them all)
+                if (pads[i] != input_primary_id() && !(on && pads[i] == chosen)) continue;
+                const char *nm = SDL_GetGamepadNameForID(pads[i]);
+                snprintf(label[mc], sizeof label[mc], "%d: %s", number, nm ? nm : "Controller");
+                if (on && pads[i] == chosen) mcur = mc;
+                mn[mc] = label[mc], mid[mc] = pads[i], mc++;
+            }
+            if (mcur < 0) {  // (chosen, but unplugged)
+                snprintf(label[mc], sizeof label[mc], "%s", name);
+                mn[mc] = label[mc], mid[mc] = chosen, mcur = mc++;
+            }
+            if ((count || on) && feed_values("Mario's controller", mn, mc, mcur, 0, true, false, false, &pick) && pick != mcur) input_mario_assign(mid[pick]);
+        }
         const char *names[17] = {"Not assigned"};
         if (count > 16) count = 16;
         for (int i = 0; i < count; i++) {
@@ -179,6 +204,33 @@ extern "C" void controls_bindings_draw(float scale) {
     else snprintf(line, sizeof line, tr_fmt("No controller connected  (%s button names shown)"), fam_name[fam % 3]);
     SDL_free(ids);
     ImGui::TextUnformatted(line);
+    {   // which controller plays Mario (two games on one PC: one each, #368)
+        uint32_t chosen;
+        char name[128];
+        bool on = input_mario_choice(&chosen, name, sizeof name);
+        ImGui::BeginDisabled(n == 0 && !on);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(tr("Mario's controller"));
+        ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.45f);
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##mario_controller", on ? name : tr("Any controller"))) {
+            if (ImGui::Selectable(tr("Any controller"), !on)) input_mario_assign(0);
+            int count = 0, k = 0;
+            SDL_JoystickID *pads = SDL_GetGamepads(&count);
+            for (int i = 0; i < count; i++) {
+                if (!input_pad_listed(pads[i]) || pads[i] == input_cappy_id()) continue;
+                const char *label = SDL_GetGamepadNameForID(pads[i]);
+                char item[256];
+                snprintf(item, sizeof item, "%d: %s##mario-%u", ++k, label ? label : "Controller", pads[i]);
+                if (ImGui::Selectable(item, on && pads[i] == chosen)) input_mario_assign(pads[i]);
+            }
+            SDL_free(pads);
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        ImGui::TextWrapped("%s", tr("Any controller: the one whose button was pressed last. With one chosen, the others do nothing in this window - for two "
+                                   "games on one PC, each with its own controller. The choice lasts for this session."));
+    }
     {
         uint32_t selected = input_cappy_id();
         const char *name = selected ? SDL_GetGamepadNameForID(selected) : NULL;

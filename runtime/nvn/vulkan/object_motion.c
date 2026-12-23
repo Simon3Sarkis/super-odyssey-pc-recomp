@@ -69,13 +69,25 @@ static bool ab_off(uint64_t frame) {
     static int ab = -1;
     if (ab < 0) ab = getenv("ODYSSEY_OM_AB") != NULL;
     if (!ab) return false;
-    static uint64_t last, at, sum[2], n[2];
+    // Every frame counts. Those of 50 ms and more (a load, a shader being made) are also told apart: one of them moves the
+    // mean more than what is measured, so it is given with them and without.
+    static uint64_t last, at, sum[2], n[2], long_sum[2], nlong[2];
     if (frame != last) {
-        uint64_t now = plat_now_ns();
+        uint64_t now = plat_now_ns(), t = now - at;
         int off = (int)(last / 100 & 1);
-        if (last + 1 == frame && last % 100 > 5 && now - at < 50000000) sum[off] += now - at, n[off]++;
-        if (frame % 1000 == 0 && n[0] && n[1])
-            LOG("[object-motion] frame %llu: %.3f ms a frame with, %.3f without\n", (unsigned long long)frame, sum[0] / 1e6 / n[0], sum[1] / 1e6 / n[1]), memset(sum, 0, sizeof sum), memset(n, 0, sizeof n);
+        if (last + 1 == frame && last % 100 > 5) {
+            sum[off] += t, n[off]++;
+            if (t >= 50000000) long_sum[off] += t, nlong[off]++;
+        }
+        if (frame % 1000 == 0 && n[0] > nlong[0] && n[1] > nlong[1]) {
+            double all[2], rest[2];
+            for (int k = 0; k < 2; k++)
+                all[k] = sum[k] / 1e6 / n[k], rest[k] = (sum[k] - long_sum[k]) / 1e6 / (n[k] - nlong[k]);
+            LOG("[object-motion] frame %llu: %.3f ms a frame with, %.3f without (all %llu + %llu frames); %.3f / %.3f leaving out "
+                "%llu / %llu of 50 ms and more\n", (unsigned long long)frame, all[0], all[1], (unsigned long long)n[0],
+                (unsigned long long)n[1], rest[0], rest[1], (unsigned long long)nlong[0], (unsigned long long)nlong[1]);
+            memset(sum, 0, sizeof sum), memset(n, 0, sizeof n), memset(long_sum, 0, sizeof long_sum), memset(nlong, 0, sizeof nlong);
+        }
         last = frame, at = now;
     }
     return frame / 100 & 1;

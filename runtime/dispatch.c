@@ -422,6 +422,15 @@ void rt_print_guest_chain(const Cpu *c) {
     }
 }
 
+static void fatal_report_end(void) {
+    // the reason once more, as the log's last line: a launcher's crash note quotes only the log's last 2 KB, which the
+    // backtraces fill (#270, #281: the reason was cut off)
+    char head[256], advice[512], detail[480];
+    diagnostics_reason(head, sizeof head, advice, sizeof advice, detail, sizeof detail);
+    fprintf(stderr, "[fatal] %s: %s\n", head, detail);
+    plat_fatal_notice();
+}
+
 void rt_fatal_trace(void) {
     fprintf(stderr, "host backtrace (guest functions are f_<addr>):\n");
     plat_print_backtrace();
@@ -434,13 +443,7 @@ void rt_fatal_trace(void) {
         fprintf(stderr, "guest call chain:\n");
         rt_print_guest_chain(c);
     }
-    {   // the reason once more, as the log's last line: a launcher's crash note quotes only the log's last 2 KB, which
-        // the backtraces fill (#270, #281: the reason was cut off)
-        char head[256], advice[512], detail[480];
-        diagnostics_reason(head, sizeof head, advice, sizeof advice, detail, sizeof detail);
-        fprintf(stderr, "[fatal] %s: %s\n", head, detail);
-    }
-    plat_fatal_notice();
+    plat_fatal_apart(fatal_report_end);
     // our crash handler also catches SIGABRT: without this abort() re-entered it forever (a 5 GB log)
     signal(SIGABRT, SIG_DFL);
     abort();

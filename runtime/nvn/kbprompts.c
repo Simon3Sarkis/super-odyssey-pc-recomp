@@ -210,7 +210,8 @@ uint32_t kbprompts_generation(void) {
     unsigned second = family == 1 ? STYLE_XBOX : family == 2 ? STYLE_PLAYSTATION : STYLE_GAME;
     extern bool input_menu_controls(void);
     int style = wanted_style();
-    unsigned menu = style == STYLE_KEYBOARD && input_menu_controls();
+    extern bool input_menu_ab_swapped(void);  // (and a controller's A and B, "Swap A and B in menus")
+    unsigned menu = style == STYLE_KEYBOARD ? input_menu_controls() : style != STYLE_GAME && input_menu_ab_swapped();
     return (h << 5 | menu << 4 | second << 2 | (uint32_t)style) | 0x80000000u;
 }
 
@@ -603,11 +604,11 @@ static void system_button(Canvas *c, float x0, float y0, float x1, float y1, boo
 }
 
 // The controller icon for glyph g: false where the game's own stays (the sticks, the d-pad, the diamond pictures)
-static bool draw_pad_glyph(Canvas *c, int g, float x0, float y0, float x1, float y1, int style) {
+static bool draw_pad_glyph(Canvas *c, int g, float x0, float y0, float x1, float y1, int style, bool swap_ab) {
     int fam = style == STYLE_XBOX ? 1 : 2, slot;
     switch (g) {
-    case G_A: slot = BIND_A; break;
-    case G_B: slot = BIND_B; break;
+    case G_A: slot = swap_ab ? BIND_B : BIND_A; break;
+    case G_B: slot = swap_ab ? BIND_A : BIND_B; break;
     case G_X: slot = BIND_X; break;
     case G_Y: slot = BIND_Y; break;
     case G_L: slot = BIND_L; break;
@@ -706,7 +707,8 @@ static void build(uint32_t gen, uint32_t wb, uint32_t hb, uint8_t *out) {
         if (drawing_style == STYLE_KEYBOARD)
             draw_glyph(&c, g, (float)ix0, (float)iy0, (float)ix1 + 1, (float)iy1 + 1, !player && (gen >> 4 & 1));
         else if (drawing_style != STYLE_GAME)
-            draw_pad_glyph(&c, g, (float)ix0, (float)iy0, (float)ix1 + 1, (float)iy1 + 1, drawing_style);
+            draw_pad_glyph(&c, g, (float)ix0, (float)iy0, (float)ix1 + 1, (float)iy1 + 1, drawing_style,
+                           !player && (gen >> 4 & 1));
         bool any = false;
         for (uint32_t i = 0; i < sw * sh && !any; i++) any = c.a[i] > 0;
         if (!any && !player) continue;
@@ -777,6 +779,7 @@ static void *prebuild_thread(void *arg) {
     const int styles[3] = {STYLE_KEYBOARD, pad == STYLE_GAME ? STYLE_XBOX : pad, STYLE_GAME};
     for (int i = 0; i < 3; i++) sheet_build_store(base | (uint32_t)styles[i], NULL);
     sheet_build_store(base | 0x10 | STYLE_KEYBOARD, NULL);  // (the keyboard's menu icons: play and menus switch often)
+    if (g_settings.menu_swap_ab) sheet_build_store(base | 0x10 | (uint32_t)styles[1], NULL);  // (A and B swapped there)
     return NULL;
 }
 static void prebuild_kick(uint32_t gen) {

@@ -104,6 +104,7 @@
       "choices": [
         { "label": "Off", "set": { "stereo_mode": "off" } },
         { "label": "Side by side", "set": { "stereo_mode": "sbs" } },
+        { "label": "Side by side, full width", "set": { "stereo_mode": "sbs_full" } },
         { "label": "Over-under", "set": { "stereo_mode": "ou" } },
         { "label": "LeiaSR (SpatialLabs, Odyssey 3D)", "set": { "stereo_mode": "leiasr" } }
       ],

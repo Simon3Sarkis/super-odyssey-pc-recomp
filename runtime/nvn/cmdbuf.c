@@ -26,6 +26,7 @@ typedef struct Arena {
     ArenaBlock *blocks, *cur;  // (a block that fills up jumps to the next)
     int live;                  // lists begun in it that are still alive (g_list_lock)
     bool open;                 // a command buffer records into it
+    uint32_t pool;             // the memory pool (NvnPool.id) its command memory was given from
 } Arena;
 
 // Every alive list: its handle (the guest address it was begun at) -> its first record. Sorted by handle within
@@ -115,8 +116,66 @@ static size_t g_block_cache_bytes;
 static pthread_mutex_t g_block_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool block_cache_on(void) { return !ENV_ON("ODYSSEY_NO_BLOCK_CACHE"); }
 
+// Blocks up to BLOCK_SMALL come from chunks of BLOCK_CHUNK bytes that are never given back, each size with a list of its
+// free ones. A scene that comes into view makes thousands of display lists in a few frames (New Donk City's first
+// second: 19,600 blocks), each a malloc of its own: on Linux the allocator grew its heap page by page for them (a system
+// call each), up to 7 ms of one frame. In that second on a Steam Deck: 48 ms of the game thread, 13 ms with the chunks
+// (2026-12-23). ODYSSEY_BLOCK_CHUNKS=0: as before.
+#define BLOCK_SMALL (256u << 10)
+#define BLOCK_CHUNK (2u << 20)
+static ArenaBlock *g_block_free[32];  // (g_block_lock, as the chunk)
+static uint8_t *g_chunk;
+static size_t g_chunk_left;
+static bool block_chunks_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("ODYSSEY_BLOCK_CHUNKS"); on = !e || !*e || atoi(e) != 0; }
+    return on;
+}
+static int block_class(size_t cap, size_t *room) {  // 4 KB, 5, 6, 7, 8, 10, 12, 14, 16 ... 256 KB
+    size_t base = 4096;
+    int k = 0;
+    while (cap > base * 2 && base < BLOCK_SMALL) base *= 2, k += 4;
+    for (int i = 0; i < 4; i++, k++)
+        if (cap <= base + base / 4 * (size_t)i) { *room = base + base / 4 * (size_t)i; return k; }
+    *room = base * 2;
+    return k;
+}
+static ArenaBlock *block_small(size_t cap) {  // (g_block_lock)
+    size_t room;
+    int k = block_class(cap, &room);
+    ArenaBlock *b = g_block_free[k];
+    if (b) { g_block_free[k] = b->next; return b; }
+    size_t need = room + 64;  // (the header; blocks stay aligned to a cache line)
+    if (g_chunk_left < need) {
+        // (four chunks at a time; the fifth is room to start at a multiple of 2 MB, and stays untouched)
+        static uint8_t *area;
+        static size_t area_left;
+        if (area_left < BLOCK_CHUNK) {
+            uint8_t *m = malloc(5 * (size_t)BLOCK_CHUNK);
+            if (!m) return NULL;
+            area = (uint8_t *)(((uintptr_t)m + BLOCK_CHUNK - 1) & ~(uintptr_t)(BLOCK_CHUNK - 1));
+            area_left = 4 * (size_t)BLOCK_CHUNK;
+        }
+        g_chunk = area, g_chunk_left = BLOCK_CHUNK;
+        area += BLOCK_CHUNK, area_left -= BLOCK_CHUNK;
+    }
+    b = (ArenaBlock *)g_chunk;
+    g_chunk += need, g_chunk_left -= need;
+    b->cap = room;
+    return b;
+}
+
 static ArenaBlock *block_new(size_t cap) {
     ArenaBlock *b = NULL;
+    if (cap <= BLOCK_SMALL && block_chunks_on()) {
+        pthread_mutex_lock(&g_block_lock);
+        b = block_small(cap);
+        pthread_mutex_unlock(&g_block_lock);
+        if (!b) FATAL("nvn: out of host memory for commands\n");
+        b->next = NULL, b->used = 0;
+        atomic_fetch_add(&g_rec_bytes, b->cap);
+        return b;
+    }
     if (block_cache_on()) {
         pthread_mutex_lock(&g_block_lock);
         for (int i = g_nblock_cache - 1; i >= 0; i--)
@@ -137,6 +196,14 @@ static ArenaBlock *block_new(size_t cap) {
 
 static void block_free(ArenaBlock *b) {
     atomic_fetch_sub(&g_rec_bytes, b->cap);
+    if (b->cap <= BLOCK_SMALL && block_chunks_on()) {
+        size_t room;
+        pthread_mutex_lock(&g_block_lock);
+        int k = block_class(b->cap, &room);
+        b->next = g_block_free[k], g_block_free[k] = b;
+        pthread_mutex_unlock(&g_block_lock);
+        return;
+    }
     if (block_cache_on()) {
         pthread_mutex_lock(&g_block_lock);
         bool kept = g_nblock_cache < BLOCK_CACHE && g_block_cache_bytes + b->cap <= BLOCK_CACHE_BYTES;
@@ -226,6 +293,38 @@ static void lists_overwritten(NvnCmdBuf *cb, uint64_t at, uint64_t end) {
     pthread_mutex_unlock(&g_list_lock);
 }
 
+// The game gives a memory pool back (nvnMemoryPoolFinalize): the lists begun in it, through this pool, end - NVN's rule,
+// a handle is an address in the pool. Until 2026-12-23 they stayed until new lists overwrote them: after ten kingdoms
+// ~90,000 lists of scenes long gone, with ~700 MB of records. ODYSSEY_POOL_LISTS=0: as before (tests).
+void cmd_pool_gone(const NvnPool *p) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("ODYSSEY_POOL_LISTS"); on = !e || !*e || atoi(e) != 0; }
+    if (!on || !p || !p->storage || !p->size || p->flags & 0x200) return;  // (0x200: no storage of its own)
+    uint64_t at = p->storage, end = at + p->size;
+    int ended = 0;
+    pthread_mutex_lock(&g_list_lock);
+    for (uint64_t k = at >> LREG_SHIFT; k <= (end - 1) >> LREG_SHIFT; k++) {
+        ListRegion *r = lreg(k << LREG_SHIFT, false);
+        if (!r || !r->n) continue;
+        int i = lreg_lower(r, at), j = i, keep = i;
+        for (; j < r->n && r->v[j].handle < end; j++) {
+            Arena *a = r->v[j].arena;
+            if (a->pool != p->id || a->open) { r->v[keep++] = r->v[j]; continue; }
+            a->live--, ended++;
+            arena_release(a);
+        }
+        if (keep == j) continue;
+        memmove(&r->v[keep], &r->v[j], (size_t)(r->n - j) * sizeof *r->v);
+        r->n -= j - keep, g_nlists -= j - keep;
+        atomic_fetch_add(&r->gen, 1);
+    }
+    if (ended) atomic_fetch_add(&g_list_gen, 1);
+    static int lc = -1;
+    if (lc < 0) lc = getenv("ODYSSEY_LOG_LIST_COUNT") != NULL;
+    if (lc && ended) LOG("[lists] pool %llx+%llx given back: %d lists ended, %d kept\n", (unsigned long long)at, (unsigned long long)p->size, ended, g_nlists);
+    pthread_mutex_unlock(&g_list_lock);
+}
+
 // The records of the list whose handle this is; NULL if no list was begun there (or its memory was given again).
 CmdRec *cmd_list(uint64_t handle) {
     CmdRec *r = NULL;
@@ -258,7 +357,7 @@ CmdRec *cmd_list(uint64_t handle) {
 // until the render thread is past everything queued then (arena_release). ODYSSEY_LIST_CACHE=0: as before (tests).
 #define LIST_QUICK 16384
 // (serial: the recording's; checked: prefetch_programs has walked it)
-static struct { uint64_t handle; CmdRec *rec; ListRegion *region; uint32_t gen, serial; bool checked; } quick[LIST_QUICK];
+static struct __attribute__((aligned(64))) { uint64_t handle; CmdRec *rec; ListRegion *region; uint32_t gen, serial; bool checked; } quick[LIST_QUICK];
 static int quick_on = -1;
 static uint32_t quick_slot(uint64_t handle) { return (uint32_t)((handle >> 3) * 0x9E3779B97F4A7C15ull >> 50); }
 CmdRec *cmd_list_quick(uint64_t handle) {
@@ -290,15 +389,15 @@ void cmd_list_set_checked(uint64_t handle) {
     uint32_t i = quick_slot(handle);
     if (quick_on > 0 && quick[i].handle == handle) quick[i].checked = true;
 }
-// The lists that run soon, into the processor's cache: what is remembered of one eight lists on, the first commands of
-// the one four on (hints: a stale answer does no harm). at: the one running, of the n in h.
-void cmd_list_prefetch(const uint64_t *h, uint64_t at, uint64_t n) {
-    if (at + 8 < n) __builtin_prefetch(&quick[quick_slot(h[at + 8])]);
-    if (at + 4 >= n) return;
-    uint32_t i = quick_slot(h[at + 4]);
-    if (quick_on <= 0 || quick[i].handle != h[at + 4]) return;
+// A list that runs soon, into the processor's cache: first what is remembered of it, then (that being there) its first
+// commands. Hints: a stale answer does no harm. (exec.c scout_go)
+void cmd_list_soon(uint64_t handle) { __builtin_prefetch(&quick[quick_slot(handle)]); }
+const CmdRec *cmd_list_records_soon(uint64_t handle) {
+    uint32_t i = quick_slot(handle);
+    if (quick_on <= 0 || quick[i].handle != handle || !quick[i].rec || atomic_load(&quick[i].region->gen) != quick[i].gen) return NULL;
     const char *p = (const char *)quick[i].rec;
-    __builtin_prefetch(p), __builtin_prefetch(p + 64), __builtin_prefetch(p + 128), __builtin_prefetch(p + 192);
+    for (int k = 0; k < 512; k += 64) __builtin_prefetch(p + k);
+    return quick[i].rec;
 }
 
 static NvnCmdBuf *cb_of(uint64_t guest) { return HOST(NvnCmdBuf, guest); }
@@ -325,6 +424,7 @@ NVN(nvnCommandBufferAddCommandMemory) {
     NvnCmdBuf *cb = cb_of(A(0));
     uint64_t mem = HOST(NvnPool, A(1))->storage + A(2), size = A(3);
     Arena *a = calloc(1, sizeof *a), *old = cb->arena;
+    a->pool = HOST(NvnPool, A(1))->id;
     a->blocks = a->cur = block_new(size * 8 > 1024 ? size * 8 : 1024);
     a->open = true;
     pthread_mutex_lock(&g_list_lock);

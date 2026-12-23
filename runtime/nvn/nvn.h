@@ -20,6 +20,7 @@ typedef struct NvnPool {
     uint64_t storage, size;
     uint32_t flags;
     bool paint_cpu_shared;
+    uint32_t id;  // (this pool's own, never used again: cmd_pool_gone)
 } NvnPool;
 
 typedef struct NvnTexture {
@@ -134,7 +135,9 @@ CmdRec *cmd_list(uint64_t handle);  // a list's first record, from its handle (N
 CmdRec *cmd_list_quick(uint64_t handle);  // the same, remembered (the render thread only, as the three below)
 bool cmd_list_checked(uint64_t handle);
 void cmd_list_set_checked(uint64_t handle);
-void cmd_list_prefetch(const uint64_t *h, uint64_t at, uint64_t n);
+void cmd_list_soon(uint64_t handle);
+void cmd_pool_gone(const NvnPool *p);
+const CmdRec *cmd_list_records_soon(uint64_t handle);
 void nvn_ui_mark(Cpu *c, uint64_t guest_cmdbuf, int on, uint64_t anchored);  // (cmdbuf.c) CMD_UI_MARK into a recording
                                                                             // command buffer (anchored: a HUD layout's id)
 

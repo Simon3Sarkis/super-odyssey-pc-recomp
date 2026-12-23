@@ -51,6 +51,10 @@ NVN(nvnDeviceBuilderGetFlags) { RET(G(uint32_t, A(0), 0)); }
 NVN(nvnDeviceInitialize) {
     static bool once;
     if (!once) { once = true; backend_init(); }
+#ifndef __APPLE__
+    extern void vk_gmem_early(void);
+    vk_gmem_early();  // (nvn/vulkan/exec.c: before the game's other threads)
+#endif
     LOG("[nvn] device initialized\n");
     RET(1);
 }
@@ -204,7 +208,8 @@ NVN(nvnQueueWaitSync) { RET(1); }
 
 // ================================================================== sync / event
 NVN(nvnSyncInitialize) { SET_HOST(A(0), calloc(1, sizeof(NvnSync))); RET(1); }
-NVN(nvnSyncFinalize) { free(HOST(NvnSync, A(0))); SET_HOST(A(0), 0); }
+// (its fence may still be queued: the render thread writes into it then. Odyssey never calls this; a code mod may)
+NVN(nvnSyncFinalize) { rq_drain(); free(HOST(NvnSync, A(0))); SET_HOST(A(0), 0); }
 NVN(nvnSyncSetDebugLabel) { (void)c; }
 void renderer_flush(void);
 NVN(nvnSyncWait) {  // NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED
@@ -303,6 +308,8 @@ NVN(nvnMemoryPoolInitialize) {
     p->storage = G(uint64_t, A(1), 0x10);
     p->size = G(uint64_t, A(1), 0x18);
     p->flags = G(uint32_t, A(1), 8);
+    static _Atomic uint32_t ids;
+    p->id = atomic_fetch_add(&ids, 1) + 1;
     SET_HOST(A(0), p);
     // (the stats line, ODYSSEY_LOG_MEM: where the pools in the guest heap end and how much they hold - the GPU reaches only
     // pools, but the heap's import covers all of it. 2026-11-19: 0.9-1.6 GB of pools reaching 3115 of a 3120 MB heap.)
@@ -320,7 +327,7 @@ NVN(nvnMemoryPoolInitialize) {
 NVN(nvnMemoryPoolFinalize) {
     NvnPool *p = HOST(NvnPool, A(0));
     if (p && p->storage && !(p->flags & 0x200)) atomic_fetch_sub(&g_nvn_pool_bytes, p->size);
-    rq_drain(); interp_free_begin(); free(HOST(NvnPool, A(0))); SET_HOST(A(0), 0); interp_free_end(); }
+    rq_drain(); interp_free_begin(); cmd_pool_gone(p); free(HOST(NvnPool, A(0))); SET_HOST(A(0), 0); interp_free_end(); }
 NVN(nvnMemoryPoolSetDebugLabel) { (void)c; }
 // al::getF32FromLinearTextureF16, immediately after its indirect MemoryPoolMap
 // call. Both builds keep nc/comp/y/x/offset/row-elements in x19..x24.

@@ -71,9 +71,9 @@ enum { FG_OFF, FG_FSR, FG_DLSS, FG_COUNT };  // (frame_gen: AMD FSR - fsr3_sdk.c
 // Stereoscopic 3D (Display tab "3D display"; runtime/hle/odyssey_stereo.c draws the scene twice a frame from two cameras,
 // nvn/vulkan/exec.c puts the two pictures together, nvn/vulkan/leiasr.c / leiasr_linux.c weave them for a LeiaSR display):
 // SBS = side by side (each eye squeezed into half the width: 3D TVs and projectors), OU = over / under (half the
-// height each), LEIASR = the Leia SR runtime's weaver (Acer SpatialLabs, Samsung Odyssey 3D): Direct3D 11 on Windows, Vulkan on Linux
-enum { STEREO_OFF = 0, STEREO_SBS = 1, STEREO_OU = 2, STEREO_LEIASR = 3, STEREO_COUNT };
-static const char *const STEREO_NAMES[STEREO_COUNT] = {"off", "sbs", "ou", "leiasr"};
+// height each), SBS_FULL = side by side in a window twice as wide, nothing squeezed (3D glasses' 3840x1080), LEIASR = the Leia SR runtime's weaver (Acer SpatialLabs, Samsung Odyssey 3D): Direct3D 11 on Windows, Vulkan on Linux
+enum { STEREO_OFF = 0, STEREO_SBS = 1, STEREO_OU = 2, STEREO_LEIASR = 3, STEREO_SBS_FULL = 4, STEREO_COUNT };
+static const char *const STEREO_NAMES[STEREO_COUNT] = {"off", "sbs", "ou", "leiasr", "sbs_full"};
 enum { AUDIO_OUT_AUTO, AUDIO_OUT_STEREO, AUDIO_OUT_SURROUND, AUDIO_OUT_COUNT };  // (audio_output: Auto = 5.1 when the device has 6+ channels)
 
 typedef struct {
@@ -178,6 +178,7 @@ typedef struct {
     int shake_homing;    // the shake key / button: 0 shakes while held (as the Switch), 1 a homing throw (#137)
     int motion_shake_threshold;  // tenths of a G, 0..20: smaller jolts than this are not passed on (rumble, #107)
     bool mouse_camera;   // the mouse turns the camera (the right stick; the pointer is held in the window while playing)
+    bool menu_swap_ab;   // in the game's menus and the settings menu, a controller's buttons for A and B change places (#334)
     bool mouse_menus;    // in the game's menus, the mouse buttons are A / B (bound or not) and an unbound wheel the D-pad (hle/input.c, #64)
     bool game_cursor;    // the mouse pointer in the game's look (ui/game_cursor.mm); off: the system's arrow
     int mouse_sensitivity;  // percent, 25..400 (runtime/hle/input.c mouse_stick)
@@ -227,6 +228,9 @@ typedef struct {
     bool arrival_precreate;  // (settings.ini only) a stage's render targets made while it loads, not at its first frame
     bool arrival_submit;     // (settings.ini only) a frame with many passes handed to the GPU in parts (exec.c begin_pass)
     bool skip_intro;     // no Joy-Con tips screen timer before the title (runtime/hle/odyssey_120.c; read at start)
+    bool big_cache_cores;  // Windows, a processor with a big L3 cache on some cores only: the game on those (platform/windows.c)
+    int save_profile;    // 1-5: whose save files (services/fs.c; read at start). 1: save/, the others save/profile-<n>/
+    bool skip_arrivals;  // the camera's flight over a kingdom left out, but on the first visit (runtime/hle/odyssey_arrival.c)
     int warmup;          // WARMUP_*: how long the start replays known pipelines (nvn/vulkan/exec.c vk_pipeline_prewarm)
     bool mute_unfocused; // no sound while the window isn't in front (services/audio.c)
     bool discord_presence; // the kingdom and time played on the player's Discord profile (runtime/discord.c)

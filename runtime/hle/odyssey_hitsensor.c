@@ -1,5 +1,5 @@
-// al::HitSensorDirector::execute() natively (Odyssey 1.0.0; runtime/hle/hle_symbols.txt - 1.4.1's main has no names,
-// so it keeps the game's own body). Every game frame the game tests which hit sensors (the spheres actors touch each
+// al::HitSensorDirector::execute() natively (Odyssey 1.0.0: runtime/hle/hle_symbols.txt; 1.4.1: the same code and
+// layout, tools/odyssey_patches.py HLE_141). Every game frame the game tests which hit sensors (the spheres actors touch each
 // other with: Mario, enemies, coins, water...) overlap, pair by pair: 8 groups, each against itself or the others in a
 // fixed order, and each overlap appends the other sensor to a sensor's list (al::HitSensor::addHitSensor, while its
 // list has room). With many sensors in reach - Seaside Kingdom's coast, ~330,000 pairs a frame - the lifted loops took

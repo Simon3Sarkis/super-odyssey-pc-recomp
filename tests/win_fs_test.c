@@ -24,9 +24,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../runtime/romfs_read.h"
 #include "../runtime/hle.h"
 #include "../runtime/ipc.h"
 #include "../runtime/mods.h"
+#include "../runtime/settings.h"
 
 // services/fs.c's test accessors: the host fd behind an IFile (the guest never sees it) and the reboot hook
 // (RT_ON_RESET's fs_reset is static).
@@ -35,6 +37,7 @@ void test_fs_reset(void);
 
 // ---- the rest of the runtime fs.c reaches, none of it on this test's paths
 Game g_game;
+Settings g_settings;
 const char *g_romfs_dir = "";
 static char g_tmp_root[512];
 
@@ -81,6 +84,8 @@ uint8_t *yaz0_decode(const uint8_t *in, size_t n, size_t *out_n) {
     *out_n = 0;
     return NULL;
 }
+int sarc_message_tags(uint8_t *mod, size_t mod_n, bool v100) { (void)mod, (void)mod_n, (void)v100; return 0; }
+int loose_message_tags(const SarcFile *files, int n, bool v100) { (void)files, (void)n, (void)v100; return 0; }
 uint8_t *yaz0_store(const uint8_t *d, size_t n, const uint8_t *like, size_t *out_n) {
     (void)d, (void)n, (void)like;
     *out_n = 0;
@@ -90,6 +95,12 @@ uint8_t *sarc_fill_missing(const uint8_t *mod, size_t mod_n, const uint8_t *orig
                            int *added) {
     (void)mod, (void)mod_n, (void)orig, (void)orig_n;
     *out_n = 0, *added = 0;
+    return NULL;
+}
+uint8_t *sarc_with_files(const uint8_t *orig, size_t orig_n, const SarcFile *files, int nfiles, size_t *out_n,
+                         int *replaced, uint32_t *align) {
+    (void)orig, (void)orig_n, (void)files, (void)nfiles;
+    *out_n = 0, *replaced = 0, *align = 4;
     return NULL;
 }
 

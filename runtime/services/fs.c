@@ -14,6 +14,7 @@
 #include "../mods.h"
 #include "../paths.h"
 #include "../romfs_read.h"
+#include "../settings.h"
 
 #define FS_PATH_NOT_FOUND MAKE_RESULT(2, 1)
 #define FS_PATH_EXISTS MAKE_RESULT(2, 2)
@@ -21,7 +22,7 @@
 #define FS_NOT_EMPTY MAKE_RESULT(2, 8)
 #define FS_INVALID_HANDLE 0xE401  // (runtime/kernel.c R_INVALID_HANDLE: ipc.c's answer for a handle that isn't one)
 
-const char *g_save_dir = "save";
+const char *g_save_dir;  // the save files' folder, chosen once per start (save_dir)
 static int romfs_fd = -1;
 
 // ------------------------------------------------------------------ RomFS file index (offset -> path)
@@ -60,7 +61,7 @@ RT_ON_RESET(fs_reset) {
     rom_files = NULL, rom_nfiles = 0, rom_data_off = 0;
     if (romfs_fd >= 0) close(romfs_fd);
     romfs_fd = -1;
-    g_save_dir = "save";
+    g_save_dir = NULL;
 }
 
 static int rom_cmp(const void *a, const void *b) {
@@ -195,6 +196,7 @@ static void loose_walk(const char *dir, const char *rel, LooseFiles *lf) {
 
 // The archive for `rel` from the mod folder `host`: the game's copy (rf; NULL: the game has none) with the folder's files
 // in it, Yaz0 as the game reads it. NULL: nothing to serve (logged). ODYSSEY_MOD_UNPACKED=0: such folders are left out.
+static bool rom_code_is_v100(void);
 static uint8_t *unpacked_archive(int fd, const RomFile *rf, const char *rel, const char *host, size_t *out_n) {
     const char *e = getenv("ODYSSEY_MOD_UNPACKED");
     if (e && !atoi(e)) { LOG("[fs] mods: %s: a folder of loose files, left out (ODYSSEY_MOD_UNPACKED=0)\n", rel); return NULL; }
@@ -207,15 +209,21 @@ static uint8_t *unpacked_archive(int fd, const RomFile *rf, const char *rel, con
         if (!raw || pread(fd, raw, rf->size, (off_t)rf->off) != (ssize_t)rf->size || !(orig = yaz0_decode(raw, rf->size, &orig_n)))
             LOG("[fs] mods: %s: the game's archive can't be read, the loose files left out\n", rel);
     }
+    // (texts made for the other game version, as in a whole archive: mod_archive_fill)
+    int tags = lf.n && strstr(rel, "/MessageData/") && game_is_odyssey() ? loose_message_tags(lf.f, lf.n, rom_code_is_v100()) : 0;
+    if (tags) LOG("[fs] mods: %s: %d name tags renumbered (texts made for another game version)\n", rel, tags);
     int replaced = 0;
     uint32_t align = 4;
     if (lf.n && (!rf || orig)) sarc = sarc_with_files(orig, orig_n, lf.f, lf.n, &sarc_n, &replaced, &align);
     if (sarc) {
-        // Yaz0's header bytes 8..15: the game's own (its data alignment: the buffer the game decompresses into), else
-        // the largest a file needs - a texture in a buffer without it fails to load
+        // Yaz0's header bytes 8..15: the game's own (its data alignment: the buffer the game decompresses into), else -
+        // or when a model or texture came into an archive that had none (0x80) - the largest a file needs: a texture in
+        // a buffer without it fails to load
         uint8_t like[16] = {0};
         if (raw) memcpy(like, raw, 16);
-        else like[8] = (uint8_t)(align >> 24), like[9] = (uint8_t)(align >> 16), like[10] = (uint8_t)(align >> 8), like[11] = (uint8_t)align;
+        uint32_t have = (uint32_t)like[8] << 24 | (uint32_t)like[9] << 16 | (uint32_t)like[10] << 8 | like[11];
+        if (!raw || (have && have < 0x1000 && align > 0x1000))
+            like[8] = (uint8_t)(align >> 24), like[9] = (uint8_t)(align >> 16), like[10] = (uint8_t)(align >> 8), like[11] = (uint8_t)align;
         res = yaz0_store(sarc, sarc_n, like, out_n);
         LOG("[fs] mods: %s: loose files packed - %d replaced, %d added%s\n", rel, replaced, lf.n - replaced,
             rf ? "" : " (a new archive)");
@@ -363,10 +371,14 @@ static int rom_update_files;  // (rom_index: files only an update's romfs has)
 // Menu.szs doesn't have (BootAppear / BootWait / BootEnd instead), so it asks about the title Mario's animation one
 // tick into the title, before it has one: a null read in al::AnimPlayerSkl::isSklAnimEnd (exception at 0x8; a
 // 0.5.2 crash report, docs/crash-title-100-mixed-files.md). Said once, before the game runs, instead.
-static void rom_check_version(void) {
+static bool rom_code_is_v100(void) {
     static const uint8_t v100[8] = {0x3c, 0xa1, 0x2d, 0xfa, 0xaf, 0x9c, 0x82, 0xda};
     const Module *main = loader_module("main");
-    if (!game_is_odyssey() || !main || memcmp(main->build_id, v100, sizeof v100) || !rom_update_files) return;
+    return game_is_odyssey() && main && !memcmp(main->build_id, v100, sizeof v100);
+}
+
+static void rom_check_version(void) {
+    if (!rom_code_is_v100() || !rom_update_files) return;
     if (getenv("ODYSSEY_ALLOW_MIXED_FILES")) {  // (tests)
         LOG("[fs] 1.0.0 game code with an update's game files (ODYSSEY_ALLOW_MIXED_FILES: going on)\n");
         return;
@@ -404,8 +416,10 @@ static uint8_t *mod_archive_fill(int fd, const RomFile *rf, const ModFile *m, si
     if (hf >= 0) close(hf);
     size_t mn = 0, odn = 0, sn = 0;
     uint8_t *md = ok ? yaz0_decode(mraw, m->size, &mn) : NULL, *od = md ? yaz0_decode(oraw, rf->size, &odn) : NULL;
-    int added = 0;
+    int added = 0, tags = od && strstr(p, "/MessageData/") && game_is_odyssey() ? sarc_message_tags(md, mn, rom_code_is_v100()) : 0;
     uint8_t *sarc = od ? sarc_fill_missing(md, mn, od, odn, &sn, &added) : NULL;
+    if (tags) LOG("[fs] mods: %s: %d name tags renumbered (texts made for another game version)\n", rf->path, tags);
+    if (tags && !sarc) res = yaz0_store(md, mn, mraw, out_n);
     if (sarc) {
         res = yaz0_store(sarc, sn, mraw, out_n);
         LOG("[fs] mods: %s: %d file%s from the game's own copy (not in the mod's: made for another game version)\n",
@@ -962,10 +976,23 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
     hostobj_put(&fs->o, hostfs_free);
 }
 
+// The save files' folder: save/, or another profile's, save/profile-<n>/ (Save profile, #312; inside save/, so that what
+// backs that folder up - the RecompLauncher, a player - has them all). Chosen at the first use and kept until the
+// game starts again: a profile picked while playing must not take the running game's next autosave.
+static const char *save_dir(void) {
+    static char profile[32];
+    if (g_save_dir) return g_save_dir;
+    const char *e = getenv("ODYSSEY_SAVE_DIR");  // (test runs use a scratch copy)
+    int n = g_settings.save_profile;
+    if (n > 1) snprintf(profile, sizeof profile, "save/profile-%d", n);
+    g_save_dir = e && *e ? e : n > 1 ? profile : "save";
+    if (n > 1) LOG("[fs] save profile %d (%s)\n", n, g_save_dir);
+    return g_save_dir;
+}
+
 static Service *open_host_fs(const char *sub) {
     HostFs *fs = calloc(1, sizeof *fs);
-    if (getenv("ODYSSEY_SAVE_DIR")) g_save_dir = getenv("ODYSSEY_SAVE_DIR");  // test runs use a scratch copy
-    snprintf(fs->root, sizeof fs->root, "%s/%s", g_save_dir, sub);
+    snprintf(fs->root, sizeof fs->root, "%s/%s", save_dir(), sub);
     char cmd[1200];
     snprintf(cmd, sizeof cmd, "%s", fs->root);
     for (char *q = cmd + 1; *q; q++)

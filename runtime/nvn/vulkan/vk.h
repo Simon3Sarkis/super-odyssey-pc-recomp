@@ -77,6 +77,7 @@ typedef struct {
     bool cache_control;  // pipelineCreationCacheControl: "only if the driver has it compiled" (exec.c libs_from_cache)
     bool storage_write_without_format;
     bool viewport_cut; // AMD's Windows driver: viewports end at the whole pixel before their edge (exec.c set_viewport)
+    bool modules_free;  // a shader module may go once its pipeline libraries are made (exec.c prog_modules_drop)
     bool half_floats;  // 16-bit floats and integers in shaders (fsr31.c)
     // Dynamic pipeline states (ODYSSEY_DYN_STATE=0 disables): collapse PipeKey to cut cold-boot/traversal pipelines 5-10x
     bool dyn_poly_mode;     // VK_EXT_extended_dynamic_state3: polygonMode
@@ -173,7 +174,7 @@ typedef struct TexBackend {
     bool snorm_rt;          // bound as a color render target on Intel Windows: forces SNORM -> float substitution even without NVN COMPRESSIBLE flag (#163, #220)
     bool prefetched;        // uploaded ahead of its first use (vk_tex_prefetch): looked at again at that use
     bool paint_cpu_pending; // explicit CPU edits must reach the image even if its next use is a render target
-    uint64_t data_hash, sample_hash, checked_frame, full_frame;
+    uint64_t data_hash, sample_hash[4], checked_frame, full_frame;
     uint32_t wgen;  // page write tracking generation at the last upload check (textures.c)
     bool scalable, presented;
     bool shadow;            // a shadow map drawn at shadow_factor() times its size (textures.c tex_shadow_map)
@@ -200,6 +201,15 @@ typedef struct TexBackend {
 TexBackend *vk_tex(NvnTexture *t, bool for_render);  // backend image (uploads CPU contents unless for_render)
 bool vk_deband(void);  // smooth gradients (textures.c "Banding"): the menu's setting, ODYSSEY_DEBAND=0|1 overrides it
 bool vk_hdr_picture(void);  // HDR output: the game's picture kept above white to the window (textures.c)
+const VmaVulkanFunctions *vk_spare_block_functions(VkDeviceSize block, bool igpu);  // (spare_block.c)
+// AMD Anti-Lag 2 (antilag.c)
+void vk_antilag_before_instance(void);
+bool vk_antilag_available(void);
+const char *vk_antilag_extension(bool there);
+void *vk_antilag_features(void *next);
+void vk_antilag_init(void);
+void vk_antilag_frame_start(void);
+void vk_antilag_before_present(void);
 VmaMemoryUsage vk_tex_memory_usage(void);  // the game's textures: GPU memory, or the system's (small-heap iGPUs: textures.c)
 void vk_tex_memory(uint64_t out[3]);  // the game's textures' bytes: [0] internal-resolution targets, [1] shadow maps, [2] rest
 VkFormat vk_format(uint32_t nvn_format);

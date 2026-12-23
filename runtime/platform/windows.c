@@ -354,6 +354,7 @@ void plat_heap_check(const char *where) {
     }
 }
 
+void plat_fatal_apart(void (*report)(void)) { report(); }
 // Fatal error (rt_fatal_trace): the last FATAL / exception line of the log in a message box, when there is no console.
 void plat_fatal_notice(void) {
     if (!g_log_path[0]) return;
@@ -367,6 +368,70 @@ void plat_fatal_notice(void) {
                               "the mods folder: mods made for a later version of the game (1.3.0) can crash 1.0.0.");
     snprintf(text + l, sizeof text - l, "\n\nLog: %s", g_log_path);
     diagnostics_fatal_dialog(text);
+}
+
+// "Prefer the cores with the big cache" (`big_cache_cores`, #367): processors with two groups of cores of which one has
+// far more L3 cache (Ryzen 7900X3D / 7950X3D / 9950X3D): Windows can put the game on the other group. The cores of the
+// largest L3 cache, when it is at least twice the smallest one and 64 MB (3D V-Cache: 96; a Ryzen AI 9's fast cores have
+// 16 against the others' 8, without any); false: no such processor.
+static bool big_cache_mask(WORD *group, KAFFINITY *mask, unsigned *big_mb, unsigned *small_mb) {
+    DWORD len = 0;
+    GetLogicalProcessorInformationEx(RelationCache, NULL, &len);
+    uint8_t *buf = len ? malloc(len) : NULL;
+    DWORD big = 0, small = 0;
+    if (buf && GetLogicalProcessorInformationEx(RelationCache, (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)buf, &len)) {
+        for (DWORD at = 0; at < len;) {
+            const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *r = (const void *)(buf + at);
+            if (!r->Size) break;
+            at += r->Size;
+            if (r->Relationship != RelationCache || r->Cache.Level != 3) continue;
+            if (!small || r->Cache.CacheSize < small) small = r->Cache.CacheSize;
+            if (r->Cache.CacheSize > big) big = r->Cache.CacheSize, *group = r->Cache.GroupMask.Group, *mask = r->Cache.GroupMask.Mask;
+        }
+    }
+    free(buf);
+    *big_mb = big >> 20, *small_mb = small >> 20;
+    return big >= (64u << 20) && big / 2 >= small;
+}
+bool plat_big_cache_there(void) {
+    static int there = -1;
+    WORD g;
+    KAFFINITY m;
+    unsigned b, s;
+    if (there < 0) there = big_cache_mask(&g, &m, &b, &s);
+    return there;
+}
+// CPU sets, not an affinity mask: the scheduler's preference, which it may leave, and nothing the game's child
+// processes take over. on = false: every core again. Any time.
+void plat_big_cache_cores(bool on) {
+    typedef BOOL(WINAPI * SetSets)(HANDLE, const ULONG *, ULONG);
+    typedef BOOL(WINAPI * GetSets)(void *, ULONG, PULONG, HANDLE, ULONG);
+    HMODULE k = GetModuleHandleW(L"kernel32.dll");
+    SetSets set = (SetSets)(void *)GetProcAddress(k, "SetProcessDefaultCpuSets");  // (Windows 10 1607)
+    GetSets get = (GetSets)(void *)GetProcAddress(k, "GetSystemCpuSetInformation");
+    static bool now;
+    if (!set || !get || on == now || getenv("ODYSSEY_AFFINITY")) return;
+    if (!on) { now = !set(GetCurrentProcess(), NULL, 0); return; }
+    WORD group = 0;
+    KAFFINITY mask = 0;
+    unsigned big, small;
+    if (!big_cache_mask(&group, &mask, &big, &small)) return;
+    ULONG len = 0, n = 0, ids[256];
+    get(NULL, 0, &len, GetCurrentProcess(), 0);
+    uint8_t *buf = len ? malloc(len) : NULL;
+    if (buf && get(buf, len, &len, GetCurrentProcess(), 0)) {
+        for (ULONG at = 0; at < len;) {
+            const SYSTEM_CPU_SET_INFORMATION *c = (const void *)(buf + at);
+            if (!c->Size) break;
+            at += c->Size;
+            if (c->Type == CpuSetInformation && c->CpuSet.Group == group && (mask >> c->CpuSet.LogicalProcessorIndex & 1) && n < 256)
+                ids[n++] = c->CpuSet.Id;
+        }
+    }
+    free(buf);
+    now = n && set(GetCurrentProcess(), ids, n);
+    LOG("[cpu] %s the %lu threads with %u MB of L3 cache (the others: %u MB)\n", now ? "preferring" : "could not prefer",
+        (unsigned long)n, big, small);
 }
 
 void plat_init(void) {

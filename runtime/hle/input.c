@@ -146,16 +146,84 @@ static bool motion_only_id(SDL_JoystickID id) {
     SDL_free(ids);
     return virt;
 }
+bool input_pad_listed(uint32_t id) { return !motion_only_id(id); }
+// "Mario's controller" (Controls, #368): only this one plays Mario, so that two games on one PC can have a controller
+// each (every running game gets every controller's events). For this session, not saved: both games share settings.ini.
+// ODYSSEY_CONTROLLER=<number in the menu's list, or a part of its name>: chosen at the start (a shortcut per game).
+// SDL is used on the event thread only; the menu reads the choice under the lock.
+static struct { bool on; SDL_JoystickID id; SDL_GUID guid; char path[512], serial[128], name[128]; } mario_choice;
+static pthread_mutex_t mario_choice_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_uint mario_wanted;
+static atomic_bool mario_wanted_set;
+void input_mario_assign(uint32_t id) { atomic_store(&mario_wanted, id); atomic_store(&mario_wanted_set, true); }
+bool input_mario_choice(uint32_t *id, char *name, size_t cap) {
+    if (atomic_load(&mario_wanted_set)) {  // (just chosen, not taken yet: on the start page not before the game runs)
+        uint32_t w = atomic_load(&mario_wanted);
+        const char *n = w ? SDL_GetGamepadNameForID(w) : NULL;
+        *id = w;
+        snprintf(name, cap, "%s", !w ? "" : n ? n : "Controller");
+        return w != 0;
+    }
+    pthread_mutex_lock(&mario_choice_lock);
+    bool on = mario_choice.on;
+    *id = on ? mario_choice.id : 0;
+    snprintf(name, cap, "%s", on ? mario_choice.name : "");
+    pthread_mutex_unlock(&mario_choice_lock);
+    return on;
+}
+static void mario_choose(SDL_JoystickID id) {  // (event thread) 0: any controller
+    SDL_Gamepad *p = id ? SDL_OpenGamepad(id) : NULL;
+    const char *path = p ? SDL_GetGamepadPath(p) : NULL, *serial = p ? SDL_GetGamepadSerial(p) : NULL, *name = p ? SDL_GetGamepadName(p) : NULL;
+    pthread_mutex_lock(&mario_choice_lock);
+    memset(&mario_choice, 0, sizeof mario_choice);
+    if (p) {
+        mario_choice.on = true, mario_choice.id = id, mario_choice.guid = SDL_GetGamepadGUIDForID(id);
+        snprintf(mario_choice.path, sizeof mario_choice.path, "%s", path ? path : "");
+        snprintf(mario_choice.serial, sizeof mario_choice.serial, "%s", serial ? serial : "");
+        snprintf(mario_choice.name, sizeof mario_choice.name, "%s", name ? name : "Controller");
+    }
+    pthread_mutex_unlock(&mario_choice_lock);
+    LOG("[input] Mario's controller: %s\n", p ? mario_choice.name : "any");
+}
+void menu_let_go(void);  // runtime/ui/menu.mm: what is held in the menu let go - the releases of a controller left out never come
+static bool mario_choice_here(void) {
+    SDL_Gamepad *p = mario_choice.on ? SDL_GetGamepadFromID(mario_choice.id) : NULL;
+    return p && SDL_GamepadConnected(p);
+}
+// (use_pad) may this one be Mario's? The chosen one, plugged in again, has a new id: known by its serial, or its path
+static bool mario_choice_allows(SDL_JoystickID id) {
+    if (!mario_choice.on || id == mario_choice.id) return true;
+    if (mario_choice_here()) return false;
+    SDL_GUID guid = SDL_GetGamepadGUIDForID(id);
+    if (memcmp(&guid, &mario_choice.guid, sizeof guid)) return false;
+    SDL_Gamepad *p = SDL_GetGamepadFromID(id);
+    const char *serial = p ? SDL_GetGamepadSerial(p) : NULL, *path = SDL_GetGamepadPathForID(id);
+    if (mario_choice.serial[0] ? (!serial || strcmp(serial, mario_choice.serial)) :
+        (mario_choice.path[0] && (!path || strcmp(path, mario_choice.path)))) return false;
+    pthread_mutex_lock(&mario_choice_lock);
+    mario_choice.id = id;
+    pthread_mutex_unlock(&mario_choice_lock);
+    menu_let_go();  // (the others are left out from here on)
+    return true;
+}
+// (another game's controller: nothing here is for it, the menus included. While the chosen one is unplugged the others
+// work the menus, so that another can be chosen without a keyboard)
+static bool other_games_pad(SDL_JoystickID id) {
+    return mario_choice.on && id != mario_choice.id && id != input_cappy_id() && !input_cappy_test_device(id) && mario_choice_here();
+}
 // (device.c / setup.mm event loops, before the menus) its buttons, sticks and touchpads: not a second controller
 bool input_motion_only_event(const SDL_Event *e) {
-    if (!steam_motion_unhidden) return false;
+    if (!steam_motion_unhidden && !mario_choice.on) return false;
+    SDL_JoystickID id;
     switch (e->type) {
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: return motion_only_id(e->gbutton.which);
-    case SDL_EVENT_GAMEPAD_AXIS_MOTION: return motion_only_id(e->gaxis.which);
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: id = e->gbutton.which; break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION: id = e->gaxis.which; break;
     case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN: case SDL_EVENT_GAMEPAD_TOUCHPAD_UP: case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
-        return motion_only_id(e->gtouchpad.which);
+        id = e->gtouchpad.which;
+        break;
     default: return false;
     }
+    return motion_only_id(id) || other_games_pad(id);
 }
 static atomic_uint primary_id;
 static uint32_t style_events[8]; // readable guest handles, checked again when signaling
@@ -262,6 +330,20 @@ static void deadzone(int32_t *x, int32_t *y, bool right) {
 
 // Controller buttons (and the triggers as buttons) -> Switch buttons through g_bind_pad; the sticks stay the sticks.
 static uint32_t pad_held_back;  // buttons held when a menu closed: the game doesn't get them until they're let go
+
+// "Swap A and B in menus" (`menu_swap_ab`, #334): in the game's menus the buttons for A and B change places, so an Xbox
+// controller's A confirms and its B goes back while play and its icons stay as they are. Which way a press counts is
+// decided as it goes down: a button still held as a menu opens or closes doesn't turn into the other one.
+static bool game_not_playing(void);
+bool input_menu_ab_swapped(void) { return g_settings.menu_swap_ab && game_not_playing(); }
+static bool ab_held, ab_swap;  // (the event thread's)
+static uint64_t swap_ab(uint64_t b) {
+    uint64_t ab = b & (1ull << BIND_A | 1ull << BIND_B);
+    if (!ab) { ab_held = false; return b; }
+    if (!ab_held) ab_held = true, ab_swap = input_menu_ab_swapped();
+    if (ab_swap && ab != (1ull << BIND_A | 1ull << BIND_B)) b ^= 1ull << BIND_A | 1ull << BIND_B;
+    return b;
+}
 static uint32_t read_pad_host(void) {
     uint32_t host = 0;
     if (pad && !host_test) {
@@ -280,6 +362,7 @@ static void recompute_pad(void) {
     for (int i = 0; i < BIND_PAD_COUNT; i++)
         if (g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT && (host >> g_bind_pad[i] & 1) &&
             !bind_action_owns_pad(g_bind_pad[i])) b |= 1ull << i;  // (an extra action's button isn't a game button)
+    b = swap_ab(b);
     latch_presses(b & ~atomic_exchange(&pad_buttons, b));
     if (!pad || host_test) { pad_lx = test_lx, pad_ly = test_ly, pad_rx = pad_ry = 0; return; }
     int32_t x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), y = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
@@ -378,6 +461,9 @@ static void pointer_motion(SDL_Window *w, float x, float y, bool real) {
     if (!w || !SDL_GetWindowSize(w, &ww, &wh) || !SDL_GetWindowSizeInPixels(w, &pw, &ph) || ww <= 0 || wh <= 0) return;
     double px = x * pw / ww, py = y * ph / wh, vw = atomic_load(&pic[2]), vh = atomic_load(&pic[3]);
     if (vw <= 0 || vh <= 0) return;
+#ifndef __APPLE__  // (full-width side by side: the picture is in both halves of the window)
+    if (g_settings.stereo_mode == STEREO_SBS_FULL && px >= atomic_load(&pic[4])) px -= atomic_load(&pic[4]);
+#endif
     double u = (px - atomic_load(&pic[0])) / vw, v = (py - atomic_load(&pic[1])) / vh;
     if (u < 0 || u > 1 || v < 0 || v > 1) return;
     atomic_store(&pointer_lx, (float)(u * 1280 - 640));
@@ -732,6 +818,7 @@ void hle__ZNK18ProjectCameraInput14calcInputStickEPN4sead7Vector2IfEE(Cpu *c) {
         LOG("[camera-input] stick %.4f %.4f mouse %.4f %.4f result %.4f %.4f\n", stick_x, stick_y, x, y, v[0], v[1]);
 }
 
+static void use_pad(SDL_Gamepad *p);
 // Main thread, every pass of the window's event loop: the pointer is held while the game has it (the window in front,
 // no menu / name entry / installer up, the setting on); otherwise it is free and shown as usual.
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm: overlay menu or name entry up (it has the keys / pad)
@@ -739,6 +826,12 @@ void input_mouse_window(SDL_Window *w) {
 #ifdef _WIN32
     haptics_apply_pending();
 #endif
+    if (atomic_exchange(&mario_wanted_set, false)) {  // ("Mario's controller", chosen in the menu)
+        SDL_JoystickID id = atomic_load(&mario_wanted);
+        mario_choose(id == input_cappy_id() ? 0 : id);
+        menu_let_go();
+        if (id && id != input_cappy_id()) use_pad(SDL_GetGamepadFromID(id)), recompute_pad();
+    }
     input_cappy_service(input_primary_id());
     bool want = w && g_settings.mouse_camera && !host_test && !menu_input_captured() && SDL_GetKeyboardFocus() == w &&
                 !in_game_menu();  // (in the game's menus the pointer is free: it points at their items)
@@ -1436,7 +1529,7 @@ HLE_FUNC("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19
 // takes over at its first press; its icons and motion follow)
 static void use_pad(SDL_Gamepad *p) {
     if (!p || p == pad || SDL_GetGamepadID(p) == input_cappy_id() || input_cappy_waits_for(SDL_GetGamepadID(p)) ||
-        motion_only_id(SDL_GetGamepadID(p))) return;
+        motion_only_id(SDL_GetGamepadID(p)) || !mario_choice_allows(SDL_GetGamepadID(p))) return;
     SDL_GamepadType gt = SDL_GetGamepadType(p);
     bool fine = gt == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO || gt == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
                 gt == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT || gt == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ||
@@ -1482,6 +1575,7 @@ uint32_t input_pick_cappy_pad(void) {
 // stays open: Cappy opens its own.
 void input_release_pad_for_cappy(uint32_t id) {
     if (!pad || SDL_GetGamepadID(pad) != id) return;
+    if (mario_choice.on) mario_choose(0);  // (Cappy's now)
     pthread_mutex_lock(&pad_rumble_lock);
 #ifdef _WIN32
     dualsense_haptics_set_pad(NULL);
@@ -1514,6 +1608,19 @@ void input_handle_event(const SDL_Event *e) {
         for (int i = 0; i < n; i++) {
             SDL_Gamepad *p = SDL_OpenGamepad(ids[i]);
             if (!pad) use_pad(p);
+        }
+        const char *want = getenv("ODYSSEY_CONTROLLER");
+        if (want && *want) {
+            int k = strspn(want, "0123456789") == strlen(want) ? atoi(want) - 1 : -1, at = 0;  // (else a name: "8BitDo")
+            SDL_JoystickID found = 0;
+            for (int i = 0; i < n && !found; i++) {
+                if (motion_only_id(ids[i])) continue;
+                const char *name = SDL_GetGamepadNameForID(ids[i]);
+                if (k >= 0 ? at == k : name && SDL_strcasestr(name, want) != NULL) found = ids[i];
+                at++;
+            }
+            if (found) mario_choose(found), use_pad(SDL_GetGamepadFromID(found));
+            else LOG("[input] ODYSSEY_CONTROLLER=%s: no such controller connected (%d listed): any controller\n", want, at);
         }
         SDL_free(ids);
     }
@@ -1584,6 +1691,7 @@ void input_handle_event(const SDL_Event *e) {
             uint64_t buttons = 0;
             for (int i = 0; i < BIND_PAD_COUNT; i++)
                 if (g_bind_pad[i] == e->gbutton.button && !bind_action_owns_pad(e->gbutton.button)) buttons |= 1ull << i;
+            if (buttons & (1ull << BIND_A | 1ull << BIND_B)) buttons = swap_ab(buttons);
             latch_presses(buttons);
             // (an extra action's button: its press, caught even if released before the game's next read)
             if (e->gbutton.button == g_settings.spin_pad) atomic_store(&spin_pad_pressed, true);
@@ -2115,6 +2223,9 @@ void input_screenshot(void) {
     for (int n = 2; n < 100 && SDL_GetPathInfo(path, NULL); n++)  // (two in one second)
         snprintf(path, sizeof path, "screenshots/Super Odyssey %04d-%02d-%02d %02d-%02d-%02d (%d).png", tm.tm_year + 1900,
                  tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, n);
+    static char last[256];  // (still being written: vk_save_png)
+    if (!strcmp(path, last)) return;
+    snprintf(last, sizeof last, "%s", path);
     snprintf(g_window_shot_request, sizeof g_window_shot_request, "%s", path);
     LOG("[input] screenshot: %s\n", path);
 }

@@ -139,6 +139,8 @@ Sound in the game's videos (e.g. the control tips). Applies the next time a vide
 Mute in background ||| 백그라운드에서 음소거
 No sound while the game's window isn't in front (another window is active). The sound comes back as soon as you switch back. ||| 게임 창이 앞에 있지 않을 때 (다른 창이 활성화됨) 소리를 끕니다. 다시 돌아오면 바로 소리가 납니다.
 System language ||| 시스템 언어
+Save files ||| 저장 파일
+Save profile ||| 저장 프로필
 Language ||| 언어
 The game's text language. Auto keeps the one your save has (the game's own Options > Language changes it); any other choice replaces it. Applies the next time the game starts. ||| 게임의 텍스트 언어입니다. 자동은 세이브 데이터의 언어를 유지하며 (게임 자체의 옵션 > 언어에서 변경), 다른 선택은 그것을 대체합니다. 다음에 게임을 시작할 때 적용됩니다.
 Menu language ||| 메뉴 언어
@@ -182,6 +184,7 @@ Moving the mouse up turns the camera down instead. ||| 마우스를 위로 움�
 Button prompts ||| 버튼 표시
 The game's button icons. Auto switches as you play: the keys you bound (and the mouse for the camera) after you use the keyboard or mouse, the controller's own buttons (Xbox, PlayStation or Switch) after you use a controller. Controller always shows the connected controller's; Switch, Xbox and PlayStation always those. ||| 게임의 버튼 아이콘입니다. 자동은 플레이하면서 바뀝니다: 키보드나 마우스를 쓰면 지정한 키 (그리고 카메라용 마우스), 컨트롤러를 쓰면 컨트롤러 자체의 버튼 (Xbox, PlayStation 또는 Switch). 컨트롤러는 항상 연결된 컨트롤러의 버튼을, Switch, Xbox, PlayStation은 항상 해당 버튼을 표시합니다.
 Keyboard ||| 키보드
+Skip arrival flights ||| 도착 장면 건너뛰기
 Skip the start-up controller screen ||| 시작 시 컨트롤러 화면 건너뛰기
 Leaves out the wait on the Joy-Con instructions screen before the title screen. Applies at the next start. The game's own tips while playing ("You can also shake the controller", the Joy-Con videos) stay, as on the Switch. ||| 타이틀 화면 전의 Joy-Con 안내 화면에서 기다리는 시간을 생략합니다. 다음 시작 시 적용됩니다. 플레이 중 게임 자체의 안내 ("컨트롤러를 흔들어도 됩니다", Joy-Con 영상)는 Switch와 같이 그대로 나옵니다.
 Menu ||| 메뉴
@@ -266,6 +269,7 @@ How the picture is upscaled to the window. Off: the game renders plainly at the 
 AMD FSR 4 (Beta) ||| AMD FSR 4 (베타)
 Not available on this PC (greyed out): ||| 이 PC에서 사용할 수 없음(회색 표시):
 Low latency (NVIDIA Reflex) ||| 저지연 (NVIDIA Reflex)
+Low latency (AMD Anti-Lag 2) ||| 저지연 (AMD Anti-Lag 2)
 Less delay between your input and the picture: the game starts each frame as late as it can instead of queuing frames ahead. Boost also keeps the GPU clocks up. NVIDIA GPUs; always on with DLSS frame generation. Applies the next time the game starts. ||| 입력과 화면 사이의 지연을 줄입니다: 게임이 프레임을 미리 쌓아 두는 대신 가능한 늦게 각 프레임을 시작합니다. 부스트는 GPU 클럭도 높게 유지합니다. NVIDIA GPU 전용이며, DLSS 프레임 생성 시에는 항상 켜집니다. 다음에 게임을 시작할 때 적용됩니다.
 Texture detail ||| 텍스처 디테일
 Surface textures use a sharper level of detail: crisper ground, walls and clothing at a distance and at high resolutions. High: half a level sharper, Ultra: a full level. Fine patterns can shimmer a little more without anti-aliasing. Switch: as on the Switch. ||| 표면 텍스처에 더 선명한 디테일 단계를 사용합니다: 멀리 있는 땅, 벽, 옷이 고해상도에서 더 선명해집니다. 높음: 반 단계 더 선명, 울트라: 한 단계 더 선명. 안티앨리어싱이 없으면 촘촘한 무늬가 조금 더 깜빡일 수 있습니다. Switch: Switch와 같음.
@@ -289,6 +293,7 @@ Above 60, the game draws that many frames per second, each a real frame showing 
 Early frame hand-off ||| 빠른 프레임 전달
 On: the game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places at high frame rates: about 10-15% more FPS (132 -> 148 on average at 240 FPS). If you see flickering or broken geometry, set it to Off. Auto: off on Windows for now. ||| 켜기: 그래픽 카드가 이번 프레임을 끝낼 때까지 기다리지 않고, 프레임을 넘기자마자 게임이 다음 프레임을 시작합니다 - 게임과 그리기가 나란히 진행됩니다. 높은 프레임 레이트의 복잡한 장소: FPS가 약 10-15% 올라갑니다(240 FPS 설정에서 평균 132 -> 148). 깜빡임이나 깨진 지오메트리가 보이면 끄기로 하세요. 자동: 지금은 Windows에서 꺼짐.
 On: the game starts its next frame as soon as this one is handed to the graphics card, instead of waiting for the card to finish it - the game and the drawing run side by side. Busy places at high frame rates: about 10-15% more FPS (132 -> 148 on average at 240 FPS). If you see flickering or broken geometry, set it to Off. Auto: on (as the Steam Deck has always run). ||| 켜기: 그래픽 카드가 이번 프레임을 끝낼 때까지 기다리지 않고, 프레임을 넘기자마자 게임이 다음 프레임을 시작합니다 - 게임과 그리기가 나란히 진행됩니다. 높은 프레임 레이트의 복잡한 장소: FPS가 약 10-15% 올라갑니다(240 FPS 설정에서 평균 132 -> 148). 깜빡임이나 깨진 지오메트리가 보이면 끄기로 하세요. 자동: 켜짐(Steam Deck이 늘 쓰던 방식).
+Prefer the cores with the big cache ||| 큰 캐시가 있는 코어 우선 사용
 Multithreaded rendering ||| 멀티스레드 렌더링
 A second CPU thread hands the drawing commands to the graphics driver while the first prepares the next ones. Busy places at high frame rates: about 25-30% more FPS on a fast PC (139 -> 179 at 240 FPS). Uses one more CPU core. If you see flickering, missing objects or crashes, turn it off. ||| 첫 번째 스레드가 다음 그리기 명령을 준비하는 동안 두 번째 CPU 스레드가 그리기 명령을 그래픽 드라이버에 넘깁니다. 높은 프레임 레이트의 복잡한 장소: 빠른 PC에서 FPS가 약 25-30% 올라갑니다(240 FPS 설정에서 139 -> 179). CPU 코어를 하나 더 씁니다. 깜빡임, 사라지는 물체, 충돌이 생기면 끄세요.
 Only set up shaders seen before ||| 이전에 본 셰이더만 미리 준비
@@ -296,6 +301,9 @@ On: when an area loads, only the shaders the game has drawn before (in any sessi
 Controller: %s  (%s button names) ||| 컨트롤러: %s  (%s 버튼 이름)
 connected ||| 연결됨
 No controller connected  (%s button names shown) ||| 연결된 컨트롤러 없음  (%s 버튼 이름 표시)
+Mario's controller ||| 마리오 컨트롤러
+Any controller ||| 아무 컨트롤러
+Swap A and B in menus ||| 메뉴에서 A와 B 바꾸기
 Cappy controller ||| 캐피 컨트롤러
 Not assigned ||| 지정 안 함
 Choose Two Players in the game's title or pause menu: a second controller becomes Cappy's by itself, and so does the only controller while Mario plays on the keyboard. Or pick Cappy's controller here. While Cappy sits on Mario's head, his jump button makes Mario jump; his throw button sends him flying. Shaking his controller works as Mario's does. The choice lasts for this session. ||| 게임의 타이틀 메뉴나 일시 정지 메뉴에서 2인 플레이를 고르세요. 두 번째 컨트롤러가 자동으로 캐피의 컨트롤러가 되고, 마리오를 키보드로 조작 중이면 하나뿐인 컨트롤러도 캐피의 것이 됩니다. 여기에서 직접 고를 수도 있습니다. 캐피가 마리오의 머리 위에 있는 동안에는 캐피의 점프 버튼으로 마리오가 점프하고, 던지기 버튼을 누르면 캐피가 날아갑니다. 캐피의 컨트롤러를 흔들면 마리오의 것과 똑같이 작동합니다. 선택은 이번 실행 동안만 유지됩니다.
@@ -813,4 +821,5 @@ Swap eyes ||| 좌우 눈 바꾸기
 Exchanges the left and the right picture. ||| 왼쪽과 오른쪽 화면을 서로 바꿉니다.
 Off (the default). On if far things look nearer than close ones. ||| 끔(기본값). 먼 것이 가까운 것보다 앞에 보이면 켜세요.
 Side by side ||| 좌우 나란히
+Side by side, full width ||| 좌우 나란히, 전체 너비
 Over / under ||| 위아래

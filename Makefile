@@ -469,6 +469,36 @@ test-fs-hostfs: $(FS_HOSTFS_TEST)
 	$(FS_HOSTFS_TEST)
 endif
 
+# A mod's texts made for the other game version (runtime/romfs_read.c sarc_message_tags, #341): made-up archives; with
+# TAGS_ROMS="<1.0.0's romfs.bin> <1.4.1's>" the games' own texts too (read only)
+MESSAGE_TAGS_TEST := $(B)/test_message_tags$(if $(filter windows,$(PLATFORM)),.exe)
+$(MESSAGE_TAGS_TEST): tests/message_tags_test.c runtime/romfs_read.c runtime/romfs_read.h
+	@mkdir -p $(dir $@)
+	$(CC) -O1 -g -Wall -Wno-unused-function -Iruntime $(OSFLAGS) -fsanitize=undefined -fsanitize-trap=undefined -o $@ $<
+
+# Game speed while the frame rate changes (runtime/gameplay_clock.h); made-up times
+CLOCK_TEST := $(B)/test_gameplay_clock$(if $(filter windows,$(PLATFORM)),.exe)
+$(CLOCK_TEST): tests/gameplay_clock_test.c runtime/gameplay_clock.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -Wall -o $@ $< -lm
+.PHONY: test-gameplay-clock
+test-gameplay-clock: $(CLOCK_TEST)
+	$(CLOCK_TEST)
+
+.PHONY: test-message-tags
+test-message-tags: $(MESSAGE_TAGS_TEST)
+	$(MESSAGE_TAGS_TEST) $(TAGS_ROMS)
+
+# The save writer's text table (runtime/hle/odyssey_save.c), against the game's own way written out in the test
+SAVE_TABLE_TEST := $(B)/test_save_table$(if $(filter windows,$(PLATFORM)),.exe)
+$(SAVE_TABLE_TEST): tests/save_table_test.c runtime/hle/odyssey_save.c runtime/hle.h runtime/rt.h runtime/cpu.h
+	@mkdir -p $(dir $@)
+	$(CC) -O1 -g -fno-strict-aliasing -Wall -Iruntime $(OSFLAGS) -fsanitize=undefined -fsanitize-trap=undefined -o $@ $< -lpthread
+
+.PHONY: test-save-table
+test-save-table: $(SAVE_TABLE_TEST)
+	$(SAVE_TABLE_TEST)
+
 # The account nickname setting (runtime/settings.c settings_player_name; the menu's Mods tab, Player name):
 # tests/settings_player_name_test.c includes settings.c itself (its read-once values started over between checks) -
 # the 32-byte UTF-8 cut, ODYSSEY_PLAYER_NAME > the setting > Link, the ini line's round trip. Writes in a temporary folder.

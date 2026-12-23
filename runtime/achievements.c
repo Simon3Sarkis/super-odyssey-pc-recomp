@@ -112,13 +112,29 @@ static void push(const char *line) {  // a line that matters: queued until writt
     pthread_mutex_unlock(&g_mx);
 }
 
-void ach_event(const char *name, bool earlier) {
+static bool on_test_list(const char *name) {  // (Test Mode with a list)
+    char a[128], b[128];
+    snprintf(a, sizeof a, "\"event\": \"%s\"", name);
+    snprintf(b, sizeof b, "\"event\":\"%s\"", name);
+    return strstr(g_list, a) || strstr(g_list, b);
+}
+
+void ach_event(const char *name, const char *other, bool earlier) {
     if (!g_on || !name || !*name) return;
+    if (other && g_test && g_list) {  // (the one on the list; neither: the game's own, marked)
+        if (on_test_list(other)) name = other;
+        other = NULL;
+    }
     char nm[160], line[256];
     json_str(nm, sizeof nm, name);
     snprintf(line, sizeof line, "{\"t\":\"event\",\"name\":%s,\"frame\":%llu%s}", nm, (unsigned long long)renderer_present_count(),
              earlier ? ",\"earlier\":true" : "");
-    LOG("[ach] event %s%s\n", name, earlier ? " (the save had it)" : "");
+    LOG("[ach] event %s%s%s%s\n", name, other ? " / " : "", other ? other : "", earlier ? " (the save had it)" : "");
+    push(line);
+    if (!other) return;
+    json_str(nm, sizeof nm, other);
+    snprintf(line, sizeof line, "{\"t\":\"event\",\"name\":%s,\"frame\":%llu%s}", nm, (unsigned long long)renderer_present_count(),
+             earlier ? ",\"earlier\":true" : "");
     push(line);
 }
 

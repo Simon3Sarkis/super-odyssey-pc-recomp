@@ -13,7 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../hle.h"
 #include "../rt.h"
+#include "../platform.h"
 #include "../odyssey_pose.h"
 #include "../odyssey_stereo.h"
 #include "../settings.h"
@@ -1005,10 +1007,10 @@ static void player_movement(Cpu *c) {
     {   // ODYSSEY_TEST_PLACE=<frame>:<x>:<y>:<z>[;...] (tests, any build): from that frame Mario's translation is set
         // there for three ticks, in order - a test's way to a spot far from a stage's start
         static int n = -1, cur, left;
-        static struct { unsigned long long frame; float p[3]; } pl[16];
+        static struct { unsigned long long frame; float p[3]; } pl[64];
         if (n < 0) {
             n = 0;
-            for (const char *q = getenv("ODYSSEY_TEST_PLACE"); q && *q && n < 16; ) {
+            for (const char *q = getenv("ODYSSEY_TEST_PLACE"); q && *q && n < 64; ) {
                 if (sscanf(q, "%llu:%f:%f:%f", &pl[n].frame, &pl[n].p[0], &pl[n].p[1], &pl[n].p[2]) == 4) n++;
                 q = strchr(q, ';');
                 if (q) q++;
@@ -1248,6 +1250,11 @@ static int32_t szs_stream(SzsCtx *cx, const uint8_t *src, uint32_t n) {  // (str
 // failed (< 0, kept at +0x190) decode signals the event at +0x120; then always the one at +0x150 (the reader's). The
 // decode runs off the core gate (as szs_calc), the signals in the game's own code. ODYSSEY_SZS_NATIVE=0: the
 // recompiled calc_; ODYSSEY_SZS_VERIFY=1: the recompiled one runs, with the native decode checked against it.
+static uint64_t szs_sum(const uint8_t *p, uint32_t n) {  // (ODYSSEY_SZS_STRESS)
+    uint64_t h = n, v;
+    for (; n >= 8; p += 8, n -= 8) memcpy(&v, p, 8), h = (h ^ v) * 0x100000001b3ull, h ^= h >> 29;
+    return h;
+}
 static GuestFn original_szs_calc;
 static GuestFn szs_stream_orig;  // (the recompiled streamDecomp: ODYSSEY_SZS_VERIFY)
 static uint64_t szs_signal;  // (the event's signal: 1.0.0 0xb644b4, 1.4.1 0x979a50)
@@ -1302,7 +1309,25 @@ static void szs_calc_native(Cpu *c) {
         return;
     }
     kernel_ungated_begin();  // (the core's other threads run meanwhile)
+    // ODYSSEY_SZS_STRESS=<ms> (tests): the decode waits up to that long first, as on a loaded PC, and its input is
+    // compared before and after - nobody may write to this half before the signal below (szs_parallel)
+    static int stress = -1;
+    if (stress < 0) stress = getenv("ODYSSEY_SZS_STRESS") ? atoi(getenv("ODYSSEY_SZS_STRESS")) : 0;
+    uint64_t sum = stress > 0 ? szs_sum(src, n) : 0;
+    if (stress > 0) {
+        static _Atomic uint32_t seed;
+        uint32_t k = (atomic_fetch_add(&seed, 1) * 2654435761u) >> 12;
+        plat_sleep_until_ns(plat_now_ns() + (uint64_t)(k % ((uint32_t)stress * 1000)) * 1000);
+    }
     int32_t r = szs_stream(cx, src, n);
+    if (stress > 0) {
+        static _Atomic uint32_t chunks, changed;
+        if (szs_sum(src, n) != sum)
+            LOG("[szs] stress: the input CHANGED while it was decoded (part %u, %u bytes; %u so far)\n", part, n,
+                atomic_fetch_add(&changed, 1) + 1);
+        uint32_t k = atomic_fetch_add(&chunks, 1) + 1;
+        if (k % 100 == 0) LOG("[szs] stress: %u parts, %u changed\n", k, atomic_load(&changed));
+    }
     kernel_ungated_end();
     if (r <= 0) {
         if (r < 0) *(int32_t *)(uintptr_t)(self + 0x190) = r;
@@ -1322,12 +1347,74 @@ static void szs_device(Cpu *c) {  // (sead::SZSDecompressor::tryDecompFromDevice
     kernel_ungated_end();
 }
 
+// One file at a time through the game's decompressor. al::SystemKit::createResourceSystem makes a single
+// ParallelSZSDecompressor with one read buffer, and two threads load through it: the file loader's, and the main thread
+// for a file nobody has requested yet (al::FileLoader::loadArchiveLocal). Its only guard is the decoder thread's
+// "finished" event, and tryDecompFromDevice waits for that after it has read the file's first part into the buffer; a
+// file smaller than a part (half the buffer) is decoded there without any wait. So two files at the same moment would
+// overwrite each other's data - a third thread loads one too, as a scene starts (al::OccludedEffectDirector). Read in the
+// game's code (2026-12-23), not seen to happen. While the game's one is busy, another thread's file goes through
+// sead::SZSDecompressor::tryDecompFromDevice instead - the same work alone in the calling thread, of which only the
+// buffer (+0x80) and its size (+0x78) are its object's - with a buffer of ours: nobody waits. Tests: ODYSSEY_SZS_SHARED=1
+// both in the game's one, as before; ODYSSEY_SZS_OWN=1 every file with a buffer of ours.
+enum { SZS_OWN = 3 };
+typedef struct { uint8_t unused[0x78]; uint32_t size, pad; uint64_t buffer; } SzsOwn;
+_Static_assert(offsetof(SzsOwn, size) == 0x78 && offsetof(SzsOwn, buffer) == 0x80, "sead::SZSDecompressor's buffer");
+static _Atomic int szs_busy[1 + SZS_OWN];      // [0]: the game's one
+static char szs_file[1 + SZS_OWN][96];         // (the log: what each is at)
+static SzsOwn *szs_own[SZS_OWN];               // (guest-visible: the file reads go through the game's IPC)
+RT_ON_RESET(szs_reset) {  // (a thread stopped in the middle of a file never gave its one back)
+    for (int i = 0; i <= SZS_OWN; i++) atomic_store(&szs_busy[i], 0);
+    memset(szs_own, 0, sizeof szs_own);
+}
+
+static int szs_take(void) {  // 0: the game's decompressor, 1 to SZS_OWN: one of ours
+    static int first = -1;
+    if (first < 0) first = original_szs_device && getenv("ODYSSEY_SZS_OWN") && atoi(getenv("ODYSSEY_SZS_OWN"));
+    for (;;) {
+        for (int i = first; i <= (original_szs_device ? SZS_OWN : 0); i++) {
+            int idle = 0;
+            if (atomic_compare_exchange_strong(&szs_busy[i], &idle, 1)) return i;
+        }
+        rt_unwind_point();  // (a reboot: this thread ends here)
+        plat_sleep_until_ns(plat_now_ns() + 500000);  // (all in use: not seen, two threads load files)
+    }
+}
+
 static GuestFn original_szs_parallel;
 static void szs_parallel(Cpu *c) {  // (sead::ParallelSZSDecompressor::tryDecompFromDevice: off the core gate)
-    static bool logged;
-    if (!logged) { logged = true; LOG("[szs] parallel file decompression runs off the core gate\n"); }
+    static int shared = -1, trace_files;
+    if (shared < 0) {
+        LOG("[szs] parallel file decompression runs off the core gate\n");
+        trace_files = getenv("ODYSSEY_SZS_TRACE") && atoi(getenv("ODYSSEY_SZS_TRACE"));  // (tests: every file, its time)
+        shared = getenv("ODYSSEY_SZS_SHARED") && atoi(getenv("ODYSSEY_SZS_SHARED"));
+    }
+    const char *path = (const char *)(uintptr_t)*(const uint64_t *)(uintptr_t)(c->x[1] + 8);  // (LoadArg::path's string)
     kernel_ungated_begin();
-    original_szs_parallel(c);
+    int i = szs_take();
+    snprintf(szs_file[i], sizeof szs_file[i], "%s", path ? path : "?");
+    if (i > 0) {
+        static _Atomic int told;
+        if (trace_files || atomic_fetch_add(&told, 1) < 20)
+            LOG("[szs] %s: unpacked %s (the game's decompressor is at %s)\n", szs_file[i],
+                shared ? "through the same buffer" : "with a buffer of its own", szs_file[0]);
+    }
+    uint64_t t0 = plat_now_ns();
+    if (i == 0 || shared) original_szs_parallel(c);
+    else {
+        SzsOwn *o = szs_own[i - 1];
+        if (!o) {
+            o = szs_own[i - 1] = hle_alloc(sizeof *o);
+            o->size = 1 << 20;
+            o->buffer = (uint64_t)(uintptr_t)hle_alloc(o->size + 64);
+        }
+        c->x[0] = (uint64_t)(uintptr_t)o;
+        original_szs_device(c);
+    }
+    if (trace_files)
+        LOG("[szs] file %s: thread %x, decompressor %d, at %.1f ms for %.2f ms%s\n", szs_file[i], kernel_current_thread_handle(), i,
+            (double)t0 / 1e6, (double)(plat_now_ns() - t0) / 1e6, c->x[0] ? "" : " (failed)");
+    atomic_store(&szs_busy[i], 0);
     kernel_ungated_end();
 }
 

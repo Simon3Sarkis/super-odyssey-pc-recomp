@@ -296,7 +296,8 @@ static int mem_trace(void *arg) {
 // (default 20) into the game, stop as that kind of crash does - the same error lines as the real ones. vram: a Vulkan
 // call out of device memory; ram: out of host memory; devlost: Vulkan device lost; illegal: an illegal instruction;
 // fatal: another FATAL error; segv: an access violation; ram-segv: an access violation with memory reported low
-// (ODYSSEY_TEST_MEMORY_LOW). missing-file is in services/fs.c: the RomFS image opened under a name that isn't there.
+// (ODYSSEY_TEST_MEMORY_LOW); heap: malloc's own lists overwritten, noticed inside a later malloc (its lock held: #304).
+// missing-file is in services/fs.c: the RomFS image opened under a name that isn't there.
 static int test_crash(void *arg) {
     const char *kind = arg, *after = getenv("ODYSSEY_TEST_CRASH_AFTER");
     SDL_Delay((Uint32)((after ? atof(after) : 20) * 1000));
@@ -306,6 +307,14 @@ static int test_crash(void *arg) {
     if (!strcmp(kind, "devlost")) FATAL("vkQueueSubmit(g_vk.queue, 1, &si, fence) failed: %d (%s:%d)\n", -4, __FILE__, __LINE__);
     if (!strcmp(kind, "illegal")) __builtin_trap();
     if (!strcmp(kind, "fatal")) FATAL("test: the game asked for something the PC port does not have yet\n");
+    if (!strcmp(kind, "heap")) {
+        static char *volatile block[256];
+        // (2,000 bytes: larger than what a thread keeps for itself, whose check comes without the lock)
+        for (int i = 0; i < 256; i++) block[i] = malloc(2000);
+        for (int i = 0; i < 256; i += 2) free(block[i]);
+        for (int i = 0; i < 256; i += 2) memset(block[i], 0x5a, 16);
+        for (int i = 0; i < 256; i++) block[i] = malloc(2000);
+    }
     if (!strcmp(kind, "ram-segv")) {
 #ifdef _WIN32
         _putenv_s("ODYSSEY_TEST_MEMORY_LOW", "1");
@@ -389,6 +398,9 @@ int main(int argc, char **argv) {
         else if (argv[i][0] != '-') root = arg_root;
     }
     rt_paths_init();  // the data root becomes the working directory (runtime/paths.h)
+#ifndef __APPLE__
+    { extern void vk_driver_cache_here(void); vk_driver_cache_here(); }  // (before anything loads the graphics driver)
+#endif
     if (launcher_prepare) {  // (no window, nothing else of the game: the game files and the game code, then exit)
         extern int setup_prepare_cli(const char *game);
         return setup_prepare_cli(launcher_game);
@@ -469,6 +481,9 @@ int main(int argc, char **argv) {
     // Extended memory (#279, rt.h HEAP_MAX): the guest window grows before anything of the game is in it - after the
     // configuration page, so turning it on there applies to this start. Kept for the whole process (reboots too).
     { extern void settings_load(void); settings_load(); }
+#ifdef _WIN32
+    plat_big_cache_cores(g_settings.big_cache_cores);
+#endif
     kernel_memory_layout_init(g_settings.extended_memory);
     for (;;) {
         boot(root);

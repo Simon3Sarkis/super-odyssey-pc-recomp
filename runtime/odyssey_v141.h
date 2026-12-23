@@ -16,6 +16,10 @@ static const OdysseyV141Sym ODYSSEY_V141_SYMS[] = {
     {"_ZN10GameSystem8movementEv", 0x70004e2730ull},                                   // vtable GameSystem slot 4
     {"_ZN19PlayerActorHakoniwa8movementEv", 0x70003c06b0ull},                          // vtable slot 7
     {"_ZN2al15GameFrameworkNx9procDraw_Ev", 0x70006254b0ull},                          // vtable slot 30
+    // the hit sensors' test, for odyssey_hitsensor.c's =0 / =2 (called by al::HitSensorDirector::execute, 0x700067d9d0)
+    {"_ZNK2al14SensorHitGroup5clearEv", 0x7000627bf0ull},
+    {"_ZNK2al17HitSensorDirector26executeHitCheckInSameGroupEPNS_14SensorHitGroupE", 0x700067db70ull},
+    {"_ZNK2al17HitSensorDirector20executeHitCheckGroupEPNS_14SensorHitGroupES2_", 0x700067dc80ull},
     {"_ZNK10StageScene8drawMainEv", 0x7000473270ull},                                  // vtable slot 8
     {"_ZNK20DemoChangeWorldScene8drawMainEv", 0x7000446d80ull},                        // fuzzy 0.47, same size
     {"_ZNK9DemoScene8drawMainEv", 0x7000448390ull},                                   // vtable DemoScene slot 8

@@ -89,6 +89,7 @@ CAS sharpness ||| Intensidad CAS
 Sharpness ||| Nitidez
 Frame generation ||| Generación de cuadros
 Low latency (NVIDIA Reflex) ||| Baja latencia (NVIDIA Reflex)
+Low latency (AMD Anti-Lag 2) ||| Baja latencia (AMD Anti-Lag 2)
 Mode's render size ||| Tamaño de render del modo
 Temporal upscaling status ||| Estado del escalado temporal
 Frame generation note ||| Nota de generación de cuadros
@@ -138,6 +139,7 @@ Quick presets ||| Preajustes rápidos
 Apply low-end PC preset ||| Aplicar preajuste para PC básico
 Optimizations ||| Optimizaciones
 Early frame hand-off ||| Entrega anticipada de cuadros
+Prefer the cores with the big cache ||| Preferir los núcleos con la caché grande
 Multithreaded rendering ||| Renderizado multihilo
 Faster kingdom arrival ||| Llegada más rápida a los reinos
 Auto (on) ||| Automático (activado)
@@ -200,6 +202,8 @@ Reverb ||| Reverberación
 Movie audio ||| Audio de videos
 Mute in background ||| Silenciar en segundo plano
 System language ||| Idioma del sistema
+Save files ||| Archivos guardados
+Save profile ||| Perfil de guardado
 Language ||| Idioma
 Menu language ||| Idioma del menú
 Interface ||| Interfaz
@@ -271,8 +275,12 @@ Touchpad ||| Panel táctil
 Share / Capture ||| Compartir / Capturar
 Button prompts ||| Íconos de botones
 Keyboard ||| Teclado
+Skip arrival flights ||| Omitir vuelos de llegada
 Skip the start-up controller screen ||| Omitir pantalla inicial de controles
 Guide / Home button opens menu ||| Botón Guide / Home abre el menú
+Mario's controller ||| Control de Mario
+Any controller ||| Cualquier control
+Swap A and B in menus ||| Intercambiar A y B en los menús
 Cappy controller ||| Control de Cappy
 Not assigned ||| Sin asignar
 Menu ||| Menu
@@ -564,4 +572,5 @@ Swap eyes ||| Intercambiar ojos
 Exchanges the left and the right picture. ||| Intercambia la imagen izquierda y la derecha.
 Off (the default). On if far things look nearer than close ones. ||| Desactivado (predeterminado). Activado si lo lejano parece más cerca que lo cercano.
 Side by side ||| Lado a lado
+Side by side, full width ||| Lado a lado, ancho completo
 Over / under ||| Arriba / abajo

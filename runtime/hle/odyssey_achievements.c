@@ -15,6 +15,7 @@
 // hooked by address, found by their RTTI names - tools/match141.py's way): each boss fight's start and its defeat,
 //   boss_<b>_<k>         <b> beaten in kingdom <k>; once the game is beaten also boss_<b>_postgame (rematches,
 //                        wherever they are fought)
+//                        (a loaded save with <k>'s story done sends its story fights too, "earlier")
 //   ..._nohit            each of those again when Mario's health never went down since the fight (or the scene) started
 //   final_escape         out of the Moon's collapsing basement after the wedding-room fight (the ending starts),
 //                        once the game is beaten also final_escape_postgame (the encore); "_nohit" as above
@@ -128,6 +129,83 @@ static bool read_save(Cpu *c, uint64_t file, SaveState *s) {
     return true;
 }
 
+// ---- the names
+// The list on the website was written before the game had events, with names of its own ("cap_kingdom_complete" for
+// "kingdom_cap"), and the launcher compares whole names: 1.5.0 to 1.5.2 unlocked nothing with it. So each event goes out
+// under both names, whichever list a player's launcher has (it only logs a name it doesn't know, and keeps an unlock
+// once). A fight's "_nohit" is the list's "_nohitdown" for its "_down".
+static const struct { const char *ours, *list; } k_list_names[] = {
+    {"boss_bowser_cloud", "boss_bowser_cloud_down"}, {"boss_bowser_moon", "boss_bowser_moon_down"},
+    {"boss_bowser_postgame", "boss_bowser_rematch_down"}, {"boss_broode_cascade", "boss_broode_cascade_down"},
+    {"boss_broode_moon", "boss_madame_broode_moon_down"}, {"boss_cookatiel_luncheon", "boss_cookatiel_down"},
+    {"boss_cookatiel_postgame", "boss_cookatiel_rematch_down"}, {"boss_harriet_bowser", "boss_harriet_bowser_down"},
+    {"boss_harriet_dark", "boss_harriet_dark_side_down"}, {"boss_harriet_sand", "boss_harriet_sand_down"},
+    {"boss_knucklotec_postgame", "boss_knucklotec_rematch_down"},
+    {"boss_knucklotec_sand", "boss_knucklotec_sand_down"},
+    {"boss_lord_of_lightning_postgame", "boss_lord_rematch_down"},
+    {"boss_lord_of_lightning_ruined", "boss_lord_down"},
+    {"boss_mecha_broodal_bowser", "boss_mecha_broodal_bowser_down"},
+    {"boss_mecha_broodal_dark", "boss_mecha_broodal_dark_side_down"},
+    {"boss_mecha_wiggler_metro", "boss_mecha_metro_down"},
+    {"boss_mecha_wiggler_postgame", "boss_mecha_wiggler_rematch_down"},
+    {"boss_mollusque_lanceur_postgame", "boss_mollusque_rematch_down"},
+    {"boss_mollusque_lanceur_seaside", "boss_mollusque_down"}, {"boss_rango_dark", "boss_rango_dark_side_down"},
+    {"boss_rango_lake", "boss_rango_lake_down"}, {"boss_rango_snow", "boss_rango_snow_down"},
+    {"boss_spewart_dark", "boss_spewart_dark_side_down"}, {"boss_spewart_luncheon", "boss_spewart_luncheon_down"},
+    {"boss_spewart_wooded", "boss_spewart_wooded_down"}, {"boss_topper_bowser", "boss_topper_bowser_down"},
+    {"boss_topper_cap", "boss_topper_cap_down"}, {"boss_topper_dark", "boss_topper_dark_side_down"},
+    {"boss_torkdrift_postgame", "boss_torkdrift_rematch_down"},
+    {"boss_torkdrift_wooded", "boss_torkdrift_wooded_down"}, {"final_escape", "game_complete"},
+    {"final_escape_nohit", "game_complete_nohit"}, {"final_escape_postgame", "cave_escape_complete"},
+    {"final_escape_postgame_nohit", "cave_escape_nohitcomplete"}, {"kingdom_bowser", "bowser_kingdom_complete"},
+    {"kingdom_cap", "cap_kingdom_complete"}, {"kingdom_cascade", "cascade_kingdom_complete"},
+    {"kingdom_cloud", "cloud_kingdom_complete"}, {"kingdom_dark", "dark_side_complete"},
+    {"kingdom_darker", "darker_side_complete"}, {"kingdom_lake", "lake_kingdom_complete"},
+    {"kingdom_lost", "lost_kingdom_complete"}, {"kingdom_luncheon", "luncheon_kingdom_complete"},
+    {"kingdom_metro", "metro_kingdom_complete"}, {"kingdom_moon", "moon_kingdom_complete"},
+    {"kingdom_ruined", "ruined_kingdom_complete"}, {"kingdom_sand", "sand_kingdom_complete"},
+    {"kingdom_seaside", "seaside_kingdom_complete"}, {"kingdom_snow", "snow_kingdom_complete"},
+    {"kingdom_wooded", "wooded_kingdom_complete"}, {"moons_999", "999_moons_collected"},
+    {"moons_all_bowser", "bowser_all_moons"}, {"moons_all_cap", "cap_all_moons"},
+    {"moons_all_cascade", "cascade_all_moons"}, {"moons_all_cloud", "cloud_all_moons"},
+    {"moons_all_dark", "dark_all_moons"}, {"moons_all_darker", "darker_all_moons"},
+    {"moons_all_lake", "lake_all_moons"}, {"moons_all_lost", "lost_all_moons"},
+    {"moons_all_luncheon", "luncheon_all_moons"}, {"moons_all_metro", "metro_all_moons"},
+    {"moons_all_moon", "moonk_all_moons"}, {"moons_all_mushroom", "mushroom_all_moons"},
+    {"moons_all_ruined", "ruined_all_moons"}, {"moons_all_sand", "sand_all_moons"},
+    {"moons_all_seaside", "seaside_all_moons"}, {"moons_all_snow", "snow_all_moons"},
+    {"moons_all_toad", "toad_all_moons"}, {"moons_all_wooded", "wooded_all_moons"},
+    {"story_metro_4", "metro_festival_complete"}, {"story_mushroom_3", "mushroom_kingdom_complete"},
+    {"story_sand_2", "sand_ice_day_complete"}, {"story_sand_3", "sand_night_ice_complete"},
+};
+static void send(const char *name, bool earlier) {
+    char base[96], other[96] = "";
+    for (size_t i = 0; i < sizeof k_list_names / sizeof *k_list_names; i++)
+        if (!strcmp(name, k_list_names[i].ours)) snprintf(other, sizeof other, "%s", k_list_names[i].list);
+    size_t n = strlen(name);
+    if (!other[0] && n > 6 && n < sizeof base && !strcmp(name + n - 6, "_nohit")) {
+        snprintf(base, sizeof base, "%.*s", (int)(n - 6), name);
+        for (size_t i = 0; i < sizeof k_list_names / sizeof *k_list_names; i++) {
+            const char *l = k_list_names[i].list;
+            size_t m = strlen(l);
+            if (!strcmp(base, k_list_names[i].ours) && m > 5 && !strcmp(l + m - 5, "_down"))
+                snprintf(other, sizeof other, "%.*s_nohitdown", (int)(m - 5), l);
+        }
+    }
+    ach_event(name, other[0] ? other : NULL, earlier);
+}
+
+// The fights a kingdom's story can't be finished without: a loaded save with the kingdom done has won them. Without this
+// they stayed locked for everybody who was past them when the events came (no "_nohit": the save doesn't tell).
+static const struct { const char *kingdom, *boss; } k_story_fights[] = {
+    {"cap", "topper"},        {"cascade", "broode"},     {"sand", "harriet"},       {"sand", "knucklotec"},
+    {"lake", "rango"},        {"wooded", "spewart"},     {"wooded", "torkdrift"},   {"cloud", "bowser"},
+    {"metro", "mecha_wiggler"}, {"snow", "rango"},       {"seaside", "mollusque_lanceur"}, {"luncheon", "spewart"},
+    {"luncheon", "cookatiel"}, {"ruined", "lord_of_lightning"}, {"bowser", "topper"}, {"bowser", "harriet"},
+    {"bowser", "mecha_broodal"}, {"moon", "broode"},     {"moon", "bowser"},        {"dark", "topper"},
+    {"dark", "harriet"},      {"dark", "spewart"},       {"dark", "rango"},         {"dark", "mecha_broodal"},
+};
+
 static void send_changes(const SaveState *was, const SaveState *now, bool earlier) {
     char ev[96];
     for (int w = 0; w < now->nworld; w++) {
@@ -136,8 +214,10 @@ static void send_changes(const SaveState *was, const SaveState *now, bool earlie
         bool before = was->valid && w < was->nworld;
         // (not the Mushroom Kingdom's: the game's check reads "done" there from early on, and "not done" in a completed
         // save - it has no story of its own)
-        if (now->done[w] && !(before && was->done[w]) && strcmp(k, "mushroom")) snprintf(ev, sizeof ev, "kingdom_%s", k), ach_event(ev, earlier);
-        if (now->all[w] && !(before && was->all[w])) snprintf(ev, sizeof ev, "moons_all_%s", k), ach_event(ev, earlier);
+        if (now->done[w] && !(before && was->done[w]) && strcmp(k, "mushroom")) snprintf(ev, sizeof ev, "kingdom_%s", k), send(ev, earlier);
+        for (size_t i = 0; earlier && now->done[w] && i < sizeof k_story_fights / sizeof *k_story_fights; i++)
+            if (!strcmp(k, k_story_fights[i].kingdom)) snprintf(ev, sizeof ev, "boss_%s_%s", k_story_fights[i].boss, k), send(ev, true);
+        if (now->all[w] && !(before && was->all[w])) snprintf(ev, sizeof ev, "moons_all_%s", k), send(ev, earlier);
         // (the number the game gives the kingdom's state: it moves as the story goes on, not always one up - a
         // completed save has numbers below a half-played one's. A loaded save has reached every step up to its
         // number, so all of them go (earlier); a change sends the new one or those a jump skipped; 1, every
@@ -145,12 +225,15 @@ static void send_changes(const SaveState *was, const SaveState *now, bool earlie
         int n = now->scenario[w], prev = before ? was->scenario[w] : 0;
         if (n >= 2 && n < 64) {
             int from = !before ? 2 : prev < n ? (prev < 2 ? 2 : prev + 1) : prev == n ? n + 1 : n;
-            for (int m = from; m <= n; m++) snprintf(ev, sizeof ev, "story_%s_%d", k, m), ach_event(ev, earlier);
+            for (int m = from; m <= n; m++) snprintf(ev, sizeof ev, "story_%s_%d", k, m), send(ev, earlier);
         }
     }
-    if (now->moons999 && !(was->valid && was->moons999)) ach_event("moons_999", earlier);
-    if (now->toad_all && !(was->valid && was->toad_all)) ach_event("moons_all_toad", earlier);
-    if (now->game_clear && !(was->valid && was->game_clear)) ach_event("game_clear", earlier);
+    if (now->moons999 && !(was->valid && was->moons999)) send("moons_999", earlier);
+    if (now->toad_all && !(was->valid && was->toad_all)) send("moons_all_toad", earlier);
+    if (now->game_clear && !(was->valid && was->game_clear)) {
+        send("game_clear", earlier);
+        if (earlier) send("final_escape", true);  // (the way to the ending)
+    }
 }
 
 // ---- fights
@@ -213,11 +296,11 @@ static char g_last_stage[128];
 // base, base_nohit; once the game is beaten also post, post_nohit (rematches: wherever they are fought)
 static void fire(const char *base, const char *post, bool nohit, bool postgame) {
     char ev[128];
-    ach_event(base, false);
-    if (nohit) snprintf(ev, sizeof ev, "%s_nohit", base), ach_event(ev, false);
+    send(base, false);
+    if (nohit) snprintf(ev, sizeof ev, "%s_nohit", base), send(ev, false);
     if (postgame) {
-        ach_event(post, false);
-        if (nohit) snprintf(ev, sizeof ev, "%s_nohit", post), ach_event(ev, false);
+        send(post, false);
+        if (nohit) snprintf(ev, sizeof ev, "%s_nohit", post), send(ev, false);
     }
 }
 

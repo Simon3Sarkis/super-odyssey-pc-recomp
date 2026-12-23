@@ -55,6 +55,8 @@ static const OptionNote k_option_notes[] = {
      "Off on a fast PC (the default). NVIDIA DLSS on an RTX card, or AMD FSR, when you need more FPS."},
     {"Frame generation", "Adds a made-up frame between each two real ones, for smoother motion.",
      "Off (the default). Only with a 120 Hz or faster screen, at 60 FPS."},
+    {"Low latency (AMD Anti-Lag 2)", "Shortens the delay between pressing a button and seeing it (AMD cards).",
+     "Off (the default). On if the graphics card is the limit and you want the lowest input delay."},
     {"Low latency (NVIDIA Reflex)", "Shortens the delay between pressing a button and seeing it (NVIDIA cards).",
      "Off (the default). On if you want the lowest input delay."},
     {"FSR 2 mode", "How much lower the game renders before the picture is rebuilt.", "Quality."},
@@ -92,6 +94,7 @@ static const OptionNote k_option_notes[] = {
     {"Apply low-end PC preset", "Sets the lightest settings in one step.", "Only on a slow PC or integrated graphics."},
     {"Early frame hand-off", "Lets the game start its next frame while the graphics card finishes the last one, for more FPS.",
      "On (the default). Off if objects flicker.", "On"},
+    {"Prefer the cores with the big cache", "More FPS in busy places on some Ryzen X3D processors.", "Off (the default). Try it on and compare."},
     {"Multithreaded rendering", "Uses one more CPU core to feed the graphics card, for more FPS.",
      "Off (the default). On with an NVIDIA card for more FPS in busy places."},
     {"Frame rate", "How many frames a second the game draws. The Switch draws 60.",
@@ -179,7 +182,10 @@ static const OptionNote k_option_notes[] = {
     {"Invert mouse left / right", "", "Off (the default)."},
     {"Invert mouse up / down", "", "Off (the default)."},
     {"Button prompts", "", "The device you use (the default): they switch as you play."},
+    {"Swap A and B in menus", "", "Off (the default), or on if you are used to A for confirm."},
     {"Skip the start-up controller screen", "", "On (the default)."},
+    {"Save profile", "", "1 (the default)."},
+    {"Skip arrival flights", "", "Off (the default), or on once you know the kingdoms."},
 };
 
 static inline const OptionNote *option_note(const char *label) {

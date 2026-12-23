@@ -1184,6 +1184,8 @@ int ui_run(void) {
                 exit(0);
             }
             if (input_user_blocked(&e)) continue;  // scripted test runs: the real keyboard / mouse / pads do nothing
+            extern bool input_motion_only_event(const SDL_Event *e);
+            if (input_motion_only_event(&e)) continue;  // (another game's controller: "Mario's controller", hle/input.c)
             if (menu_handle_event(&e)) continue;
             input_handle_event(&e);
         }

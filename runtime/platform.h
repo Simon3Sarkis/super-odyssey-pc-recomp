@@ -78,6 +78,10 @@ void plat_thread_guest_priority(bool high);
 // ---- process
 void plat_init(void);                                // first thing in main()
 bool plat_exe_path(char *buf, size_t size);
+#ifdef _WIN32
+bool plat_big_cache_there(void);     // a processor of which only some cores have the big L3 cache (Ryzen X3D with two groups)
+void plat_big_cache_cores(bool on);  // `big_cache_cores`: the game on those
+#endif
 bool plat_is_steam_deck(void);  // Valve's handheld (its settings: settings.c)
 void plat_exec(char *const argv[]);  // replace the process (NULL = same command line); returns only on failure
 #if defined(_WIN32) || defined(__linux__)
@@ -115,6 +119,7 @@ uint64_t plat_heap_bytes(void);     // ... of it in the process's heaps (malloc;
 void plat_heap_histogram(void);     // the heaps' blocks by size, to stderr (ODYSSEY_HEAP_HIST; Windows)
 void plat_heap_check(const char *where);  // ODYSSEY_HEAPCHECK=1: stop at the first check that finds the heap corrupted
 void plat_sample_this_thread(uint64_t now_ms);  // ODYSSEY_SAMPLE=<file>: sample this thread's stacks (Windows; profiling); now_ms: the clock samples are stamped with
+void plat_fatal_apart(void (*report)(void));  // runs a fatal error's report; Linux, after a crash: on a thread of its own
 void plat_fatal_notice(void);  // a fatal error is about to end the process: tell the user (Windows release: message box)
 #ifdef __linux__
 void plat_error_box(const char *text);  // an error message box that never waits on a hung zenity

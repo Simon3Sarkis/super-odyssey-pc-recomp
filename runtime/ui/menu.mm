@@ -262,6 +262,12 @@ static void reset_menu_events(void) {
 }
 
 bool menu_is_open(void) { return g_open.load(); }
+static bool capturing();
+static bool stick_down[4];
+extern "C" void menu_let_go(void) {  // (hle/input.c, event thread: a controller is left out from now on, whatever it holds)
+    for (bool &d : stick_down) d = false;
+    if (capturing()) reset_menu_events();
+}
 void menu_setup_mode(bool on) { g_setup.store(on); }
 // (render thread, before the menu's frame) last frame's rectangle, in the window's pixels
 extern "C" bool menu_live_picture_px(float r[4]) {
@@ -360,9 +366,10 @@ static ImGuiKey key_from_pad(SDL_JoystickID pad, Uint8 b) {
     // By place also because the Deck sends each press twice, from its own controller and from Steam's virtual one,
     // and a label each way made one press both confirm and back: on the list, confirm won and reopened the page.
     if ((g_native_page.load() || g_quit_only.load()) && (b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_EAST)) {
-        if (b == g_bind_pad[BIND_A]) return ImGuiKey_GamepadFaceDown;
-        if (b == g_bind_pad[BIND_B]) return ImGuiKey_GamepadFaceRight;
-        return b == SDL_GAMEPAD_BUTTON_EAST ? ImGuiKey_GamepadFaceDown : ImGuiKey_GamepadFaceRight;  // (the game's places)
+        bool swap = g_settings.menu_swap_ab;  // ("Swap A and B in menus", as in the game's own)
+        if (b == g_bind_pad[swap ? BIND_B : BIND_A]) return ImGuiKey_GamepadFaceDown;
+        if (b == g_bind_pad[swap ? BIND_A : BIND_B]) return ImGuiKey_GamepadFaceRight;
+        return (b == SDL_GAMEPAD_BUTTON_EAST) != swap ? ImGuiKey_GamepadFaceDown : ImGuiKey_GamepadFaceRight;  // (the game's places)
     }
     if (b == SDL_GAMEPAD_BUTTON_SOUTH || b == SDL_GAMEPAD_BUTTON_EAST) {
         SDL_Gamepad *gp = SDL_GetGamepadFromID(pad);
@@ -448,7 +455,6 @@ bool menu_handle_event(const SDL_Event *e) {
         g_want_window_apply.store(true);
     }
     static SDL_JoystickID back_pad, start_pad;
-    static bool stick_down[4];
     if (e->type == SDL_EVENT_WINDOW_FOCUS_GAINED) g_app_unfocused = false;
     if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         g_app_unfocused = true;  // (the audio's Mute in background)
@@ -1044,7 +1050,14 @@ static void drain_events(ImGuiIO &io) {
         switch (q.kind) {
         case QEvent::KEY: io.AddKeyEvent(q.key, q.down); break;
         case QEvent::ANALOG: io.AddKeyAnalogEvent(q.key, q.value > 0.1f, q.value); break;
-        case QEvent::MOUSE_POS: io.AddMousePosEvent(q.x, q.y); break;
+        case QEvent::MOUSE_POS: {
+            float x = q.x;
+#ifndef __APPLE__  // (full-width side by side: the menu is in both halves of the window)
+            if (g_settings.stereo_mode == STEREO_SBS_FULL && x >= io.DisplaySize.x) x -= io.DisplaySize.x;
+#endif
+            io.AddMousePosEvent(x, q.y);
+            break;
+        }
         case QEvent::MOUSE_BUTTON: io.AddMouseButtonEvent(q.button, q.down); break;
         case QEvent::WHEEL: io.AddMouseWheelEvent(q.x, q.y); break;
         case QEvent::TEXT: io.AddInputCharactersUTF8(q.text); break;
@@ -1070,6 +1083,7 @@ extern "C" bool vk_prepare_requested(void);       // runtime/nvn/vulkan/device.c
 extern "C" void vk_prepare_request(bool on);
 #ifndef __APPLE__
 extern "C" bool vk_gpu_is_nvidia(void);     // runtime/nvn/vulkan/device.c
+extern "C" bool vk_antilag_available(void);
 extern "C" bool vk_gpu_is_amd(void);
 extern "C" bool vk_temporal_enabled(void);  // runtime/nvn/vulkan/dlss_probe.c
 extern "C" double vk_temporal_scale(void);
@@ -1450,13 +1464,14 @@ static void tab_display(void) {
     // the two pictures in the window; nvn/vulkan/leiasr.c and leiasr_linux.c the Leia SR weaver)
     opt_section("3D display");
     {
-        static const char *modes[] = {"Off", "Side by side", "Over / under", "LeiaSR (SpatialLabs, Odyssey 3D)"};
-        bool avail[STEREO_COUNT] = {true, true, true, vk_leiasr_available()};
+        static const char *modes[] = {"Off", "Side by side", "Over / under", "LeiaSR (SpatialLabs, Odyssey 3D)", "Side by side, full width"};
+        bool avail[STEREO_COUNT] = {true, true, true, vk_leiasr_available(), true};
         std::string d = tr("Stereoscopic 3D: the scene is drawn twice a frame, once from each eye - a true second camera, so "
                            "shadows, lighting, fog and the depth of every effect are right in both eyes; the HUD sits at the "
                            "screen's depth. About twice the GPU work of 2D. Side by side / Over / under: each eye's picture in "
                            "half the window, for 3D TVs, projectors and viewers that take those formats (choose the matching "
-                           "input on the display). LeiaSR: woven for an Acer SpatialLabs or Samsung Odyssey 3D screen by its own "
+                           "input on the display). Side by side, full width: nothing is squeezed, for a window or screen "
+                           "twice as wide (3D glasses at 3840x1080). LeiaSR: woven for an Acer SpatialLabs or Samsung Odyssey 3D screen by its own "
                            "runtime's eye tracking (its software must be running; borderless or windowed mode). Temporal "
                            "upscalers (DLSS / FSR / XeSS) are off while 3D is on. Changes at once.");
         const char *st = vk_leiasr_status();
@@ -1800,7 +1815,7 @@ static void tab_graphics(void) {
                        "The HUD can shimmer slightly on generated frames.", fg_avail)) {
             if (was == FG_FSR || g_settings.frame_gen == FG_FSR) vk_request_swapchain_remake();
         }
-        if (g_settings.frame_gen == FG_FSR && g_settings.low_latency > 0) {
+        if (g_settings.frame_gen == FG_FSR && g_settings.low_latency > 0 && vk_gpu_is_nvidia()) {
             opt_disable_next();
             opt_action("Frame generation note", "Reflex + AMD FSR FG",
                        "NVIDIA Reflex is active alongside AMD FSR Frame Generation. If pacing feels uneven, turn Low latency off or use DLSS Frame Generation.");
@@ -2123,7 +2138,20 @@ static void tab_performance(void) {
         g_settings.early_fences = on;
     }
 #ifdef _WIN32
-    {   // NVIDIA Reflex (sl_glue.cpp): the CPU waits just before a frame instead of queuing ahead - less input delay
+    if (vk_gpu_is_amd()) {  // (nvn/vulkan/antilag.c: Windows only)
+        static const char *lln[] = {"Off", "On"};
+        int v = g_settings.low_latency != 0;
+        if (!vk_antilag_available()) opt_disable_next();
+        if (opt_choice("Low latency (AMD Anti-Lag 2)", &v, lln, 2, 0,
+                       vk_antilag_available() ? "Less delay between your input and the picture where the graphics card is the limit: the game "
+                                          "starts each frame as late as it can. No difference while the card easily keeps up with the "
+                                          "frame rate limit. Not used with FSR frame generation. Applies the next time the game starts."
+                                        : "This card's driver doesn't have it: AMD's newer ones do."))
+            g_settings.low_latency = v;
+    }
+#endif
+#ifdef _WIN32
+    if (!vk_gpu_is_amd()) {   // NVIDIA Reflex (sl_glue.cpp): the CPU waits just before a frame instead of queuing ahead - less input delay
         static const char *lln[] = {"Off", "On", "On + Boost"};
         bool nv = vk_gpu_is_nvidia();
         if (!nv) opt_disable_next();
@@ -2238,6 +2266,14 @@ static void tab_performance(void) {
                    "at the next start.", false);
     }
     opt_section("Experimental");
+#ifdef _WIN32
+    if (plat_big_cache_there()) {  // (platform/windows.c)
+        if (opt_toggle("Prefer the cores with the big cache", &g_settings.big_cache_cores, false,
+                       "Your processor has two groups of cores and only one of them has the big cache (3D V-Cache). On: the "
+                       "game runs on that one, which can give more FPS in busy places. Changes at once."))
+            plat_big_cache_cores(g_settings.big_cache_cores);
+    }
+#endif
     {
         bool rt_pend = !g_setup.load() && settings_record_thread_at_start() != g_settings.record_thread;
         static const int rv[] = {1, 0};
@@ -2703,6 +2739,17 @@ static void tab_system(float scale) {
             if (feed_on()) menu_request_quit();
             else g_quit_prompt = true;
         }
+    }
+
+    opt_section("Save files");
+    {
+        static const char *profiles[] = {"1", "2", "3", "4", "5"};
+        int v = g_settings.save_profile - 1;
+        if (opt_choice("Save profile", &v, profiles, 5, 0,
+                       "Each profile has its own save files, with all of the game's save slots: one per player, or one for "
+                       "playing with mods. Profile 1 has the saves from before. Settings are the same for all. Applies the "
+                       "next time the game starts."))
+            g_settings.save_profile = v + 1, settings_save();
     }
 
     opt_section("Language");
@@ -3334,10 +3381,16 @@ static void tab_about(void) {
                             "controller. Connected controller always shows the connected controller's; Switch, Xbox "
                             "and PlayStation always those.");
     }
+    opt_toggle("Swap A and B in menus", &g_settings.menu_swap_ab, false,
+               "On an Xbox controller, A then confirms and B goes back in the game's menus. The Xbox and PlayStation "
+               "button prompts follow. While you play, the buttons stay as they are.");
     opt_toggle("Skip the start-up controller screen", &g_settings.skip_intro, true,
                "Leaves out the wait on the Joy-Con instructions screen before the title screen. Applies at the next "
                "start. The game's own tips while playing (\"You can also shake the controller\", the Joy-Con videos) "
                "stay, as on the Switch.");
+    opt_toggle("Skip arrival flights", &g_settings.skip_arrivals, false,
+               "Leaves out the camera's flight over a kingdom when you arrive, as if you pressed Skip. The first visit "
+               "to a kingdom still shows it.");
 
     if (!feed_on()) {
     opt_section("Buttons for shake, spin throw and screenshot");
@@ -4288,8 +4341,9 @@ static void native_page(float scale) {
             if (st == 2 && (east || south)) return east ? "B" : "A";
             return b == g_bind_pad[BIND_A] ? "A" : "B";  // (the game's own names)
         };
+        int yes = g_bind_pad[g_settings.menu_swap_ab ? BIND_B : BIND_A], no = g_bind_pad[g_settings.menu_swap_ab ? BIND_A : BIND_B];
         auto hints = [&](ImDrawList *to, ImVec2 &at) {
-            if (pad) key_cap(to, at, name(g_bind_pad[BIND_A]), act, scale), key_cap(to, at, name(g_bind_pad[BIND_B]), "Back", scale);
+            if (pad) key_cap(to, at, name(yes), act, scale), key_cap(to, at, name(no), "Back", scale);
             else if (g_theme->game) {  // (the game's own keyboard and mouse prompts, as its menus show them: #130)
                 key_cap(to, at, "MouseMove", "Select", scale);
                 if (cat >= 0) key_cap(to, at, "Left / Right", "Change", scale);

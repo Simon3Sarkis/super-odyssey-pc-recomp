@@ -1,6 +1,8 @@
 #!/bin/bash
 # Copied from the Deck (~/sopr) into the repo 2026-11-15. Run on the Deck; env: OUT, APP (an AppImage or AppDir/AppRun), FULL=1
 # (fullscreen), USER_INI, HANDHELD, EARLY, NOGMEM, HITCH_MS, GATE_MS, WARP, INPUT, SAMPLE_AT, SHOT, EXTRA_INI, PRESENT, IMAGES, SAVE, GAME_ENV, LAUNCH=steam, GS_SHOT, SHOTS.
+# METER=1: deck-meter.py (power, clocks, CPU time; every frame's length in the log) instead of the per-thread and GPU logs,
+# whose many small programs cost power of their own; no sampler and no renderer timing. deck-report.py makes the table.
 # Data on the Deck: the 1.4.1 test copy /run/media/deck/SN01T/sopr-fonttest, ~/sopr/bench/savecomplete.tar (sopr-wintest save-complete).
 # Deck bench: Cap Kingdom walk from the test copy, the game thread sampled (Linux sampler, SIGPROF) for 600 frames.
 F=${DATA:-/run/media/deck/SN01T/sopr-fonttest}  # DATA=<folder>: another data folder (its own caches)
@@ -13,13 +15,16 @@ export ODYSSEY_PREPARE=0 ODYSSEY_SETTINGS=$OUT/set.ini ODYSSEY_VK_PROF=1 ODYSSEY
 export ODYSSEY_INPUT="${INPUT:-600:A:8,750:A:8,900:A:8,1050:A:8,2300:STICK_UP:240,2600:RSTICK_LEFT:150,2800:STICK_UP:300}"
 [ "$FULL" = 1 ] && unset ODYSSEY_WINDOW ODYSSEY_HIDDEN
 export ODYSSEY_LOG_PROGRAMS=${LOGP:-} ODYSSEY_SAMPLE_AT=${SAMPLE_AT:-2300} ODYSSEY_SAMPLE_FRAMES=${SAMPLE_FRAMES:-600} ODYSSEY_WINDOW_SHOT=${SHOT:-3300} ODYSSEY_WINDOW_SHOT_PATH=$OUT/shot.png ODYSSEY_EXIT_AFTER_SHOT=1
-# SHOTS=<frame>,<frame>,...: the window saved at each of those frames too ($OUT/shot_<frame>.png): where a scripted
+[ "${METER:-}" = 1 ] && export ODYSSEY_LOG_SLOW_FRAMES=0 ODYSSEY_VK_PROF= ODYSSEY_SAMPLE_AT=999999999 ODYSSEY_HITCH_MS=0
+# SHOTS=<frame>,<frame>,... (or whole ODYSSEY_HOST_INPUT steps, as 2700:sdlkey:F12:4): the window saved at each of those frames too ($OUT/shot_<frame>.png): where a scripted
 # route really went
 if [ -n "${SHOTS:-}" ]; then
-    h=""; for f in ${SHOTS//,/ }; do h="$h${h:+,}$f:shot:shot_$f"; done
+    h=""; for f in ${SHOTS//,/ }; do case $f in *:*) h="$h${h:+,}$f" ;; *) h="$h${h:+,}$f:shot:shot_$f" ;; esac; done
     export ODYSSEY_HOST_INPUT="$h"
 fi
 # GAME_ENV=A=1,B=2: any other game settings (comma-separated; a % inside a value stands for a comma)
+# Looking for damage to our own memory (#304): GAME_ENV=LD_PRELOAD=/usr/lib/libc_malloc_debug.so.0,MALLOC_CHECK_=3,MALLOC_PERTURB_=165
+# - the C library checks each block as it is freed and stops at the first damaged one, the backtrace names whose it was
 for kv in ${GAME_ENV//,/ }; do export "${kv//%/,}"; done
 # (a setting left empty above is dropped: the game may read "" as 0 / off instead of its default - early fences were
 # off in every bench before 2026-11-15 unless EARLY=1 was given)
@@ -33,8 +38,11 @@ if [ -d "$SAVE" ]; then cp -a "$SAVE/." "$OUT/save/"; else tar -xf "$SAVE" -C "$
 # (scripted runs never vibrate the Deck: their scripted inputs set off the rumble - owner 2026-11-16)
 [ -n "$(tail -c1 "$OUT/set.ini")" ] && echo >> "$OUT/set.ini"  # (an EXTRA_INI without a final newline: vibration's line on its own)
 sed -i "/^vibration *=/d" "$OUT/set.ini"; echo "vibration = 0" >> "$OUT/set.ini"
-rm -f "$F/build/samples.txt" "$F/build/stacks.txt" "$F"/build/shot_*.png
+rm -f "$F/build/samples.txt" "$F/build/stacks.txt" "$F/build/slow_stacks.txt" "$F"/build/shot_*.png
 D=$(dirname "$(readlink -f "$0")")
+# COLD=1: an empty shader cache for the graphics driver (a new folder in $OUT; the driver's own stays as it is): what a
+# player meets the first time. The game's own caches are the data folder's as ever.
+[ "${COLD:-}" = 1 ] && export MESA_SHADER_CACHE_DIR=$(mktemp -d "$OUT/mesa-XXXXXX")
 if [ "${LAUNCH:-}" = steam ]; then
     # Through Steam (Gaming Mode as the owner plays it): the Steam shortcut to play-dev.sh runs this with the settings
     # left in next-run.env (only the game's own; the display comes from Steam / gamescope)
@@ -50,8 +58,10 @@ PY
 )
     [ -n "$ID" ] || { echo "no Steam shortcut to play-dev.sh: add it once (see play-dev.sh)" >> "$OUT/run.log"; echo DONE >> "$OUT/run.log"; exit 1; }
     rm -f "$OUT/game-exited" "$OUT/run.log"
-    { echo "OUT=$OUT"; export -p | sed -n 's/^declare -x \(ODYSSEY_[A-Z0-9_]*=\)/export \1/p' | grep -v '^export ODYSSEY_WINDOW='; } > /home/deck/sopr/bench/next-run.env
+    { echo "OUT=$OUT"; export -p | sed -n 's/^declare -x \(ODYSSEY_[A-Z0-9_]*=\|LD_PRELOAD=\|MALLOC_[A-Z]*_=\)/export \1/p' | grep -v '^export ODYSSEY_WINDOW='; } > /home/deck/sopr/bench/next-run.env
     [ "$FULL" = 1 ] || echo "export ODYSSEY_WINDOW=1280x800" >> /home/deck/sopr/bench/next-run.env
+    [ "${COLD:-}" = 1 ] && echo "export MESA_SHADER_CACHE_DIR=$MESA_SHADER_CACHE_DIR" >> /home/deck/sopr/bench/next-run.env
+    [ "${METER:-}" = 1 ] && echo "METER=1" >> /home/deck/sopr/bench/next-run.env
     [ -n "${TMO:-}" ] && echo "TMO=$TMO" >> /home/deck/sopr/bench/next-run.env  # (the run's time limit, play-dev.sh)
     steam -ifrunning "steam://rungameid/$ID" > /dev/null 2>&1 &
     # GS_SHOT=<seconds>: also what gamescope shows (the composited screen, as the owner sees it) that long after start
@@ -62,8 +72,10 @@ PY
     for i in $(seq 1 $(( ${TMO:-900} + 60 ))); do [ -f "$OUT/game-exited" ] && break; sleep 1; done
     [ -f "$OUT/game-exited" ] || echo "the game did not finish (or never started) through Steam" >> "$OUT/run.log"
 else
-    ("$D/deck-threads.sh" $OUT/threads.log &) ; ("$D/deck-gpu.sh" $OUT/gpu.log &) ; timeout ${TMO:-900} "$APP" > "$OUT/run.log" 2>&1
+    if [ "${METER:-}" = 1 ]; then (python3 "$D/deck-meter.py" "$OUT/meter.csv" "$F/SuperOdysseyRecomp.log" &)
+    else ("$D/deck-threads.sh" $OUT/threads.log &) ; ("$D/deck-gpu.sh" $OUT/gpu.log &) ; fi
+    timeout ${TMO:-900} "$APP" > "$OUT/run.log" 2>&1
     echo "EXIT=$?" >> "$OUT/run.log"
 fi
-cp "$F/build/samples.txt" "$F/build/stacks.txt" "$F"/build/shot_*.png "$OUT/" 2>/dev/null
+cp "$F/build/samples.txt" "$F/build/stacks.txt" "$F/build/slow_stacks.txt" "$F"/build/shot_*.png "$OUT/" 2>/dev/null
 echo DONE >> "$OUT/run.log"

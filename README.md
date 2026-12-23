@@ -216,7 +216,7 @@ layout works too). Never share `extracted\` or anything built from it - it's Nin
 **Loose files instead of a whole archive:** a mod can hold a folder named like one of the game's archives in place of
 the archive itself - `mods\<Mod name>\romfs\ObjectData\Mario.szs\Mario.bfres` - with only the files it changes. At
 start-up they go into your own copy of that archive (files of the same name replaced, others added; a folder for an
-archive the game hasn't becomes a new one), so the mod stays small and works on either game version.
+archive the game hasn't becomes a new one), so the mod stays small and the rest of the archive is your own game version's.
 `ODYSSEY_MOD_UNPACKED=0` leaves such folders out.
 
 **Brazilian Portuguese fan translation:** the separately obtained JumpManClub Brasil v1.1 RomFS mod is selected with

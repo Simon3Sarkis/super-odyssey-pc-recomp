@@ -90,6 +90,30 @@ frame generation: 59 FPS drawn, 118 shown.
 - **One fix for both:** when the player quits, save what must be saved and leave with a quick exit. Don't tear down
   SDKs and layers while other threads may still be inside them.
 
+### A rare crash while the game starts: bytes lost while the graphics driver imports memory
+
+Twice in my own test runs (1.4.6 on game version 1.0.0, the work after 1.5.2 on 1.4.1; about 1 start in 50) the game
+crashed in its first ten seconds, in `nn::util::RelocationTable::Relocate` under `al::EffectSystem::loadPtclResource`.
+The effect file it was setting up (`EffectPtcl.szs`, 70 MB packed) was right up to some point, and from there on
+everything was about 550 bytes off.
+
+- **First suspect, wrong:** two threads unpacking files through the game's one read buffer. The game's code allows it, and
+  it is guarded against now, but a log of every file showed no two at the same moment. A simulation settled it: another
+  file's data in the buffer moves the output by thousands of bytes, a single wrong byte of the packed file by a few hundred.
+- **The cause:** the renderer hands the game's whole heap (3 GB) to the driver (`VK_EXT_external_memory_host`), so that
+  shaders can read it. That takes about half a second, and it was done at the first draw that needed it, while the loading
+  thread unpacked the effects. On Windows a byte written during an import can be lost. `tools/test_memory_import.c` shows
+  it without the game: 13 bytes lost in 12 imports of 3 GB with 16 threads writing, always the first byte of a 4 KB page,
+  none without an import. NVIDIA's and AMD's drivers both do it. It fits how Windows checks pages before it locks them for
+  a driver: the first byte of each is read and written back, and a store between the two is undone.
+- **The fix:** the import is made as the game sets up its graphics, before it starts its first other thread. A copy of the
+  start's loading, repeated 40 times each way: 2 damaged with the import in the middle, none with the import first.
+- **What is left:** AMD and Intel GPUs and "Low GPU memory" import parts of the heap (16 MB each, two in a session) when a
+  draw needs them. The same could happen there, in far less time and memory.
+
+*For other projects: import host memory before any other thread writes to it, or stop the writers while you do. One
+wrong byte at the start of a page in Windows-only reports is the sign to look for.*
+
 ### A second render thread: the lost wakeup, and a GPU reset we never explained
 
 "Multithreaded rendering" moves the Vulkan calls to a second thread through a single-producer ring: 148 -> 179 FPS in
@@ -131,6 +155,11 @@ Players reported the frame rate falling after a while. On Linux and the Steam De
   fills the pipeline cache instead, as on GPUs without binaries): a new player 6.0 -> 9.1 GB became 4.6 -> 6.1 GB, the
   120 FPS routes 9.3 -> 12.4 GB became 5.8 -> 6.6 GB, with the same frame rate and no more stutter. On an AMD GPU the
   same switch changed nothing (4.1 -> 4.8 GB either way), so other GPUs keep them.
+- **NVIDIA: a saved pipeline cache depends on the driver's own shader cache.** The driver packs the entries of both with a
+  dictionary it trains itself and goes by the one in its own cache (shared by all programs, starts afresh when full). After
+  that our prepared file could not be read: ~2,500 libraries compiled again in every session (2026-12-23). The game now has
+  the driver's cache in `cache/driver` (device.c `vk_driver_cache_here`). In a log: "libraries: N from the game's pipeline
+  cache, M made by the driver" with M far above N after a finished preparation. Details in `docs/DECK-WORK.md`.
 - **One packed shader cache:** the SPIR-V (17,000-54,000 files, 0.9-4.7 GB) went into one zstd file, ~4.3x smaller
   (Odyssey Recomp's design); with only the shaders a run through the game draws compiled before the first start
   (their list merged with ours), a first start's preparation went from 98 s to 51 s and its cache from 2.2 GB to 0.7 GB.

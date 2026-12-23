@@ -14,7 +14,8 @@ N=/home/deck/sopr/bench/next-run.env
 if [ -f "$N" ] && [ $(( $(date +%s) - $(stat -c %Y "$N") )) -lt 120 ]; then
     . "$N"
     mv "$N" "$OUT/run.env"
-    ("$D/deck-threads.sh" "$OUT/threads.log" &) ; ("$D/deck-gpu.sh" "$OUT/gpu.log" &)
+    if [ "${METER:-}" = 1 ]; then (python3 "$D/deck-meter.py" "$OUT/meter.csv" "$ODYSSEY_DATA_ROOT/SuperOdysseyRecomp.log" &)
+    else ("$D/deck-threads.sh" "$OUT/threads.log" &) ; ("$D/deck-gpu.sh" "$OUT/gpu.log" &) ; fi
     timeout "${TMO:-900}" "$APP" > "$OUT/run.log" 2>&1  # (TMO: the run's time limit - a game code rebuild takes longer)
     echo "EXIT=$?" >> "$OUT/run.log"
     touch "$OUT/game-exited"

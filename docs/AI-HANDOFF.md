@@ -205,6 +205,8 @@ Every change: G1 (no new stutters) and G5 (1:1) are acceptance criteria, not ext
   its environment.
 - Test with the copy in `sopr-wintest`, never the owner's real install or saves.
 - Scripted runs need `ODYSSEY_NO_CONFIG=1` (otherwise the config page waits for input).
+- How tests are run (the owner's wish, 2026-12-22): [TESTING.md](TESTING.md). Hidden, silent and without real input is the
+  normal case; the few runs that need a real window are announced to the owner first.
 
 ### Steam Deck: the fast loop (seconds, not a full rebuild)
 From the PC (Git Bash), with `DECK=deck@<ip>` in the git-ignored tools/release.local.sh:

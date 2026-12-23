@@ -61,3 +61,15 @@ NVIDIA GPU, off with AMD / Intel (Steam Deck: tested forced on, 60 FPS locked ei
    gate overhead - slower, riskier.
 5. **Steam Deck:** measure Multithreaded rendering there (15 W power budget: an extra busy core may cost GPU clocks).
 6. Decide defaults: make both options Auto/on on Windows once the owner has played with them.
+
+Idea, not tried (2026-12-22): **let the compiler learn from a real
+play (PGO)**, then link-time optimisation, each measured alone.
+- Only for the port's own program (`RTFLAGS`, plain `-O2` today). The game code is built on each player's PC, so a profile of it would have to
+  ship with the release, and it names the game's functions: leave that out.
+- It can only raise the rate where the render thread is the limit (busy views on a fast PC). On the Deck it could save power.
+- The releases are built on GitHub, so the profile would have to be a file in the repository, for the same clang version (MSYS2's: 23 on this
+  PC). `llvm-profdata` and the profile library are missing from this PC's MSYS2; the separate LLVM 20 has the tool, but is older than the
+  compiler. Installing them needs the owner's OK.
+- `-Wl,--export-all-symbols` keeps every function of the program alive for the game library, which limits what LTO can do on Windows.
+- Train on one route, measure on another, old and new in turns (TESTING.md section 4). Check that players don't have to rebuild the game code
+  or prepare the shaders again because of it.

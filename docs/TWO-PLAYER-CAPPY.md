@@ -22,6 +22,17 @@ Secondary motion controls are not implemented: Cappy receives a stationary
 six-axis sample, never Mario's gyro/accelerometer. Normal Cappy movement/buttons
 work. Independent gyro-camera settings remain a separate task.
 
+## Two games on one PC, a controller each
+
+Every running game gets every controller's presses, and the controller pressed last plays Mario. Controls >
+**Mario's controller** (above **Cappy controller**, and in the game's own PC Settings) keeps one game to one controller:
+the others then do nothing in that window. It lasts for the session, since both games share one settings.ini. For a
+shortcut per game: `ODYSSEY_CONTROLLER=<number in that list, or a part of the name>`. The chosen controller, unplugged
+and plugged in again, is Mario's again; meanwhile the others only work the menus, so another one can be chosen.
+
+Two games started from one folder also share the saves, and the last autosave wins: take a save slot each, or start the
+second game with `ODYSSEY_SAVE_DIR=<another folder>`.
+
 ## Validation
 
 `tools/test_input_players.c` links the actual secondary input implementation

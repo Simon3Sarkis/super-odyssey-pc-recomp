@@ -44,7 +44,7 @@ $SSH "$DECK" 'cd ~/sopr && bash tools/linux/dev_quick.sh > build/dev_quick.log 2
 if [ "$MODE" = bench ]; then
     NAME=${2:?bench name}
     ENVS=""
-    for v in FULL USER_INI HANDHELD EARLY NOGMEM HITCH_MS GATE_MS WARP INPUT SAMPLE_AT SAMPLE_FRAMES SHOT EXTRA_INI PRESENT IMAGES GAME_ENV SAVE LAUNCH GS_SHOT SHOTS DATA TMO; do
+    for v in FULL USER_INI HANDHELD EARLY NOGMEM HITCH_MS GATE_MS WARP INPUT SAMPLE_AT SAMPLE_FRAMES SHOT EXTRA_INI PRESENT IMAGES GAME_ENV SAVE LAUNCH GS_SHOT SHOTS DATA TMO METER COLD; do
         [ -n "${!v:-}" ] && ENVS="$ENVS --setenv=$v='${!v}'"  # (quoted: spaces and backslashes reach the run as given)
     done
     WAITS=$(( (${TMO:-900} + 60) / 10 ))  # (TMO=<seconds>: the run's time limit, 900 by default; a game code rebuild needs ~2400)
@@ -55,7 +55,7 @@ if [ "$MODE" = bench ]; then
         sleep 10
         [ "$($SSH "$DECK" "grep -c DONE ~/sopr/bench/$NAME/run.log 2>/dev/null" || true)" = 1 ] && break
     done
-    $SSH "$DECK" "L=/run/media/deck/SN01T/sopr-fonttest/SuperOdysseyRecomp.log; cp \$L ~/sopr/bench/$NAME/game.log;
+    $SSH "$DECK" "L=${DATA:-/run/media/deck/SN01T/sopr-fonttest}/SuperOdysseyRecomp.log; cp \$L ~/sopr/bench/$NAME/game.log;
         grep -ac '^\*\*\*\|FATAL' \$L | sed 's/^/errors: /';
         grep -a '^\[vk\] t=' \$L | sed -E 's/.*frame ([0-9]+) ([0-9.]+) fps max ([0-9]+)ms.*/f\1 \2 fps, worst \3 ms/' | tail -15"
 fi

@@ -23,13 +23,20 @@ The code: `runtime/achievements.c` (the channel, written from RecompAchievements
 | `final_escape_postgame` | The same after the game was beaten (the encore) |
 | `..._nohit` | Each boss and escape event again when Mario's health never went down in that fight |
 
+The list on the website has names of its own for the same events, from before the game had any (`cap_kingdom_complete`
+for `kingdom_cap`, `boss_topper_cap_down` / `_nohitdown` for `boss_topper_cap` / `_nohit`). RecompLauncher compares whole
+names, so 1.5.0 to 1.5.2 unlocked nothing with that list. Since 1.6.0 each event of the list is sent under both names
+(`k_list_names` in `runtime/hle/odyssey_achievements.c`); the launcher ignores the one its list doesn't have.
+
 Kingdoms (k): `cap` `cascade` `sand` `lake` `wooded` `cloud` `lost` `metro` `snow` `seaside` `luncheon` `ruined`
 `bowser` `moon` `mushroom` `dark` `darker`.
 
 Bosses (b): `topper` `harriet` `rango` `spewart` `broode` `knucklotec` `torkdrift` `mecha_wiggler` `mollusque_lanceur`
 `cookatiel` `lord_of_lightning` `mecha_broodal` `bowser`.
 
-When a save is loaded, what it already has is sent as "earlier" (kept, but not Ranked). Code mods and test switches
+When a save is loaded, what it already has is sent as "earlier" (kept, but not Ranked): the kingdoms done with the fights
+their story can't be finished without, the moons, and the final escape once the game is beaten. The save doesn't tell
+whether a fight was won without a hit. Code mods and test switches
 (`ODYSSEY_WARP`, `ODYSSEY_SAVE_COMPLETE`, `ODYSSEY_TEST_BOSS_END`) make the session Casual.
 
 ## Trying a list without the launcher
@@ -39,8 +46,8 @@ set RL_ACH_TEST=C:\path\to\achievements-list.json
 SuperOdysseyRecomp.exe
 ```
 
-Every event goes to the game's log and to `rl_achievements_test.log` next to it. An event that isn't on the list is
-marked PROBLEM. `RL_ACH_TEST=1` works without a list.
+Every event goes to the game's log and to `rl_achievements_test.log` next to it, under the name the list has. An event that
+isn't on the list under either name is marked PROBLEM. `RL_ACH_TEST=1` works without a list.
 
 ## The current list
 

@@ -61,7 +61,9 @@ last ~40 KB, and says that the file has all of it.
 (default 20) after start with the same error lines as the real crash: `vram`,
 `ram`, `devlost`, `illegal` (a real illegal instruction), `fatal`, `segv`,
 `ram-segv` (a real access violation with memory reported low,
-`ODYSSEY_TEST_MEMORY_LOW`), `missing-file` (the RomFS image opened under a name
+`ODYSSEY_TEST_MEMORY_LOW`), `heap` (malloc's own lists overwritten, so the C
+library aborts inside a later malloc with its lock held, as in #304),
+`missing-file` (the RomFS image opened under a name
 that isn't there, services/fs.c). `ODYSSEY_TEST_CRASH_DIALOG=copy|show|close`
 presses that dialog button without showing it (the dialog's text goes to the
 log). The game only writes a report when it logs to a file, i.e. started without

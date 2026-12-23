@@ -12,6 +12,7 @@ by its depth buffer - and the two pictures are shown in the format the display t
 | Mode | What the window shows | For |
 |---|---|---|
 | **Side by side** | the left eye's picture squeezed into the left half, the right eye's into the right half | 3D TVs and projectors (choose their *side by side* input), head-mounted viewers that take SBS |
+| **Side by side, full width** | both eyes' pictures side by side, neither squeezed: each is as wide as half the window | a window or screen twice as wide: 3D glasses in their 3840x1080 mode, programs that take full SBS. With **Aspect ratio** on 16:9 a 3840x1080 window has two whole 1920x1080 pictures |
 | **Over / under** | the left eye's picture in the top half, the right eye's in the bottom half | 3D TVs and projectors with a *top and bottom* input |
 | **LeiaSR (SpatialLabs, Odyssey 3D)** | the 3D picture, woven for the lenticular screen by the display's runtime (Windows: laid over the game's own window, which stays flat) | Acer SpatialLabs screens and laptops, Samsung Odyssey 3D monitors. Windows: their software - SpatialLabs Experience Center / Odyssey 3D Hub - must be running; use borderless or windowed mode. Linux (x86-64): Leia's [LeiaSR runtime](https://github.com/LeiaInc/LeiaSR-Runtime) 1.39 or later, see below. |
 

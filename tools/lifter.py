@@ -423,28 +423,15 @@ class Lifter:
         raise Unsupported(f'ldst excl {w:08x}')  # LDAPR (bit 15 = 1: LDAPRB) and STLLR B/H: not lifted
 
     def cas(self, w, pc):
-        """CAS{,A,L,AL}<w|x> (bit 31 set, size 2/3): compare [Rn] with Rs, store Rt on a match and put the stored
-        value (else the old one) in Rt. A = bit 22, L = bit 15."""
+        """CAS{,A,L,AL}<w|x> (bit 31 set, size 2/3): compare [Rn] with Rs, store Rt on a match; Rs gets the old value
+        either way. A = bit 22, L = bit 15."""
         size, a, l, rs, rn, rt = (bits(w, 30, 2), bits(w, 22, 1), bits(w, 15, 1), bits(w, 16, 5), bits(w, 5, 5),
                                   bits(w, 0, 5))
         if size < 2:  # CAS w uses size 10 and CAS x size 11
             raise Unsupported(f'cas {w:08x}')
-        return self.cas_expr(size, a, l, rn, rt, rs)
-
-    def cas_expr(self, size, acquire, release, rn, rt, rs):
-        """CAS{,A,L,AL}<b|h|w|x>: compare the word with Rs, store Rt on a match and put the stored value (else the
-        old one) in Rt. The helper (runtime/cpu.h) takes a C11 memory order rather than an A/L letter."""
-        nb = 8 << size
-        order = f'atomic_{"a" if acquire else "r"}{"l" if release else ""}'
-        x = lambda r: f'c->x[{r}]' if r != 31 else '0ull'
-        if rt == 31:  # no destination: nothing to write (and sp must not be)
-            body = f'(void){order}_cas{nb}({XS(rn)}, {x(rs)}, 0ull);'
-        elif rt == rs:  # Rs wins for the expected value: read it before holding the loaded value
-            body = f'{{ uint64_t want = {x(rs)}; c->x[{rt}] = {order}_cas{nb}({XS(rn)}, want, {x(rt)}); }}'
-        else:
-            body = f'c->x[{rt}] = {order}_cas{nb}({XS(rn)}, {x(rs)}, {x(rt)});'
-        # any store - here the CAS itself - clears the exclusive monitor
-        return Insn('op', f'{{ {body} }} {"c->excl_addr = ~0ull;" if not release else ""}')
+        order = f'atomic_{("r", "rl", "a", "al")[a * 2 + l]}'
+        call = f'{order}_cas{8 << size}({XS(rn)}, {X(rs)}, {X(rt)});'
+        return Insn('op', f'(void){call}' if rs == 31 else f'c->x[{rs}] = {call}')
 
     # ARMv8.1's LSE atomics: (o3, opc) -> the ATOMIC_OP_* number of cpu.h's rmw helpers. o3 = bit 15 (0: the
     # LD<op>/ST<op> group, 1: SWP with opc 0), opc = bits 14:12 (the operation).
@@ -453,18 +440,15 @@ class Lifter:
 
     def lse(self, w, pc):
         """LD<op>{,A,L,AL}<b|h|w|x>, ST<op>... and SWP{...}<b|h|w|x>: one atomic read-modify-write of the word
-        (A = bit 23, L = bit 22; bit 15 o3, bits 14:12 the operation). Rs = zr is the no-result form, which
-        stores unconditionally and clears the exclusive monitor like any store. The helpers are cpu.h's."""
+        (A = bit 23, L = bit 22; bit 15 o3, bits 14:12 the operation). Rs is the operand, Rt gets the old value
+        (zr: the ST<op> forms). The helpers are cpu.h's."""
         size, a, l, o3, opc, rs, rn, rt = (bits(w, 30, 2), bits(w, 23, 1), bits(w, 22, 1), bits(w, 15, 1),
                                            bits(w, 12, 3), bits(w, 16, 5), bits(w, 5, 5), bits(w, 0, 5))
         if (o3, opc) not in self.LSE_OPS or bits(w, 11, 1):  # (bit 11: LDRA, not an atomic)
             raise Unsupported(f'atomic {w:08x}')
-        order = (('atomic_r', 'atomic_a'), ('atomic_rl', 'atomic_al'))[l][a]  # (A = bit 23, L = bit 22)
-        nb, opn = 8 << size, self.LSE_OPS[(o3, opc)]
-        call = f'{order}_rmw{nb}({XS(rn)}, {opn}, {X(rt)}, {X(rs)})'
-        if rs == 31:  # no result (Rt = zr names sp: nothing may be written there), then the monitor clears
-            return Insn('op', f'{{ {call}; c->excl_addr = ~0ull; }}')
-        return Insn('op', f'{{ c->x[{rt}] = (uint64_t){call}; }}' if rt != 31 else f'{{ (void){call}; }}')
+        order = f'atomic_{("r", "rl", "a", "al")[a * 2 + l]}'
+        call = f'{order}_rmw{8 << size}({XS(rn)}, {self.LSE_OPS[(o3, opc)]}, {X(rs)});'
+        return Insn('op', f'(void){call}' if rt == 31 else f'c->x[{rt}] = {call}')
 
     def ldst_pair(self, w):
         opc, mode, L = bits(w, 30, 2), bits(w, 23, 2), bits(w, 22, 1)

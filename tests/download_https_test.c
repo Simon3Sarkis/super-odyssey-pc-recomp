@@ -100,8 +100,8 @@ int main(void) {
     temp_dir(path, sizeof path);
     remove(path);
     // (the transport's own rule first: plain HTTP is refused before any process is started)
-    check(!download_https_file("http://github.com/mitch030504/SMOO-Plus/releases/download/sr-1.0.0-recomp.1/"
-                               "SMOO-Plus-SR-1.0.0-recomp.zip",
+    check(!download_https_file("http://github.com/mitch030504/SMOO-Plus/releases/download/recomp-1.0/"
+                               "SMOO-Plus-recomp-1.0-game100.zip",
                                path, CODEMOD_SMOO_ZIP_SIZE, NULL, NULL, why, sizeof why),
           "an http:// URL is refused");
     bool ok = download_https_file(CODEMOD_SMOO_ZIP_URL, path, CODEMOD_SMOO_ZIP_SIZE, progress, NULL, why, sizeof why);

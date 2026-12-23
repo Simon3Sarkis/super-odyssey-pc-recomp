@@ -88,11 +88,8 @@ jobs:
         env:
           ODYSSEY_TEST_NETWORK: '1'
         run: |
-          ZIP="$(cygpath -m "$RUNNER_TEMP")/SMOO-Plus-SR-1.0.0-recomp.zip"
-          curl -fsSL --proto '=https' --proto-redir '=https' -o "$ZIP" \
-            "https://github.com/mitch030504/SMOO-Plus/releases/download/sr-1.0.0-recomp.1/SMOO-Plus-SR-1.0.0-recomp.zip"
-          SHA=$(sed -n 's/.*CODEMOD_SMOO_ZIP_SHA256 "\([0-9a-f]*\)".*/\1/p' runtime/codemod.h)
-          echo "$SHA  $ZIP" | sha256sum -c -
+          ZIP="$(cygpath -m "$RUNNER_TEMP")/smoo-plus.zip"
+          tools/fetch_smoo_zip.sh "$ZIP"
           make test-smoo-install SMOO_ZIP="$ZIP"
       - name: Package (make dist)
         run: make -j4 dist

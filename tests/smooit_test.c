@@ -47,16 +47,16 @@ static void test_array_form(void) {
         "]}";
     SmooServer s[SMOOIT_MAX_SERVERS];
     int n = smooit_parse(json, sizeof json - 1, s, SMOOIT_MAX_SERVERS);
-    // (7 usable: the entry without a host, the port past 65535 and the entry without a port are left out)
-    assert(n == 7);
+    // (6 usable: the entry without a host, the one whose host is no host name, the port past 65535 and the entry
+    // without a port are left out)
+    assert(n == 6);
     assert(!strcmp(s[0].host, "alpha.example") && !strcmp(s[0].ipv4, "192.0.2.10"));
     assert(s[0].port == 1027 && s[0].state == SMOO_STATE_ONLINE);
     assert(s[1].port == 1028 && s[1].state == SMOO_STATE_OFFLINE);
     assert(s[2].port == 1029 && s[2].state == SMOO_STATE_ONLINE);  // (a settings string)
     assert(s[3].port == 1030 && s[3].state == SMOO_STATE_ONLINE);  // (a settings object)
     assert(s[4].port == 1031 && s[4].state == SMOO_STATE_UNKNOWN && s[4].ipv4[0] == 0);
-    assert(!strcmp(s[5].host, "zeta\"quote.example") && s[5].state == SMOO_STATE_ONLINE);  // (escaped quote)
-    assert(s[6].port == 1034 && s[6].state == SMOO_STATE_UNKNOWN);  // (null: unknown, not offline)
+    assert(!strcmp(s[5].host, "iota.example") && s[5].port == 1034 && s[5].state == SMOO_STATE_UNKNOWN);  // (null: unknown, not offline)
 }
 
 static void test_object_form(void) {
@@ -141,6 +141,43 @@ static void test_prefill(void) {
     assert(swkbd_smoo_prefill("IP Address", "alphabeta.example:1027", tiny, sizeof tiny) && !strcmp(tiny, "alph"));
 }
 
+static char *slurp(const char *name) {
+    static char b[4096];
+    char path[700];
+    snprintf(path, sizeof path, "%s/SMOO-Plus/%s", g_root, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    b[fread(b, 1, sizeof b - 1, f)] = 0;
+    fclose(f);
+    return b;
+}
+// What the mod reads from its SD card: the picked server and the list for its own browser
+static void test_mod_files(void) {
+    assert(smooit_host_ok("a-1.Example_x") && smooit_host_ok("192.0.2.1"));
+    assert(!smooit_host_ok("") && !smooit_host_ok("a|b") && !smooit_host_ok("a\nb") && !smooit_host_ok("a b") &&
+           !smooit_host_ok("m\xc3\xa4x.example"));
+    assert(!smooit_mod_server(g_root, "") && !smooit_mod_server(g_root, "alpha.example") &&
+           !smooit_mod_server(g_root, "a|b:1027") && !slurp("Server.txt"));
+    assert(smooit_mod_server(g_root, "alpha.example:1027") && !strcmp(slurp("Server.txt"), "alpha.example|1027\n"));
+    assert(smooit_mod_server(g_root, "192.0.2.1:1") && !strcmp(slurp("Server.txt"), "192.0.2.1|1\n"));
+    SmooServer s[2] = {{.host = "one.example", .port = 1027}, {.host = "two.example", .port = 1028}};
+    assert(!smooit_mod_list(g_root, s, 0) && !slurp("ServerList.txt"));  // (no list yet: nothing is written)
+    assert(smooit_mod_list(g_root, s, 1) && smooit_mod_list(g_root, s, 2));  // (its own file is replaced)
+    assert(strstr(slurp("ServerList.txt"), "\none.example|one.example|1027\ntwo.example|two.example|1028\n"));
+    // the player's own file stays
+    char path[700];
+    snprintf(path, sizeof path, "%s/SMOO-Plus/ServerList.txt", g_root);
+    FILE *f = fopen(path, "wb");
+    fputs("Mine|192.0.2.7|1027\n", f);
+    fclose(f);
+    assert(!smooit_mod_list(g_root, s, 2) && !strcmp(slurp("ServerList.txt"), "Mine|192.0.2.7|1027\n"));
+    remove(path);
+    snprintf(path, sizeof path, "%s/SMOO-Plus/Server.txt", g_root);
+    remove(path);
+    snprintf(path, sizeof path, "%s/SMOO-Plus", g_root);
+    rmdir(path);
+}
+
 static void test_cache_and_online_off(void) {
     char path[700];
     snprintf(path, sizeof path, "%s/smoo-servers.json", g_root);
@@ -174,6 +211,7 @@ int main(void) {
     test_many();
     test_garbage();
     test_prefill();
+    test_mod_files();
     test_cache_and_online_off();
     // (the fixture's file is gone; the empty folder stays behind if the test fails early)
     rmdir(dir);

@@ -1,0 +1,732 @@
+{
+ "mod": "SMOO-Plus",
+ "release": "recomp-1.0-game141",
+ "commit": "635eb85764fd46fb57b3c604177c3f4e295d3728",
+ "subsdk4_sha256": "b893aeb74485bcd56cafe330e2c564799156701a650b6e185afa0e20e129fc77",
+ "game": {
+  "version": "1.4.1",
+  "main_build": "b424be150a8e7d78"
+ },
+ "hook_words": 1,
+ "trampoline": "1 word per hook, but for a different reason than 0.6.0-pre: config/config.cmake sets TRAMPOLINE_LEVEL 1 (no TRAMPOLINE_POOL_SIZE any more), and Hook.h:13-24 makes cHookMaxOverwriteSize 2. TrampolineStaticBase::installAtOffset (Trampoline.cpp:16-30) and Replace::installAtOffset (Replace.h:24-41) still emit `emitB(to)` (a64/Assembler.h:1304-1320 emitBranch): one `B imm26` when the target is within +-128 MB. The far form there (mov imm64 + br, more than 2 words with the move) would not fit N=2 and is not used. No shared pool: every hook has its own static 5-word detail::TrampolineBackup in section .text.trampolines_static, inside .text (Trampoline.h:15-65; sys/data/link.aarch64.ld:25). makeTrampolineBackup (Trampoline.cpp:42) relocates the overwritten original word (adr/adrp -> mov imm64 sequence; b/bl -> branch to the same target; b.cond/cbz/cbnz/tbz/tbnz -> inverted short branch + branch; LDR literal aborts; anything else copied verbatim) and appends `B target+4`, except after an unconditional B (then there is no separate return branch). BACKUP_WORDS is 5, the maximum. `orig` runs that backup; HkReplace has no backup, and its original is never re-run.",
+ "notes": "Read from our SMOO-Plus fork's branch recomp (SR-1.0.0-recomp plus the gamemodes) and its LibHakkun (sys @ ee22cec1a5cbd243ff704209a5ea7d8fe5ce1257 = 6c232a22 plus MapUtil.cpp's 64 KB-congruent alias address; sys/addons at the release). Its hook and backup sources are the official pin's, so the write model is SR-1.0.0's.\nWHAT IS WRITTEN: config/config.cmake:26 sets TRAMPOLINE_LEVEL 1 and Hook.h:13-24 makes cHookMaxOverwriteSize 2. A hook (TrampolineStaticBase::installAtOffset, Trampoline.cpp:16-30; Replace::installAtOffset, Replace.h:24-41) still writes ONE word at the target: `emitB(to)` -> `B <mod function>` (a64/Assembler.h:1304-1320 emitBranch, one B when the target is within +-128 MB). The far form there (mov imm64 + br) needs more words than N=2 and is not used, so HOOK_WORDS is 1. Replace has no RET special case in this pin: a void replace is also `B <function>` (write \"replace\", never \"ret\", for SR-1.0.0).\nTRAMPOLINE: no shared pool any more. Each hook has its own static 5-word detail::TrampolineBackup in .text.trampolines_static, inside .text (Trampoline.h:15-65; sys/data/link.aarch64.ld:25; Trampoline.cpp:42 makeTrampolineBackup). It holds the overwritten original word RELOCATED (adr/adrp -> mov imm64 sequence; b/bl -> branch to the same target; b.cond/cbz/cbnz/tbz/tbnz -> inverted short branch + branch; LDR literal aborts; anything else copied verbatim), then `B target+4` (none if the original word was an unconditional B). The backup is at most 5 words (BACKUP_WORDS); the generator must still run the site's original word, and an LDR literal is not sound (the mod aborts).\nPATCHES: writeBranch*/writeBranchLink* write one b/bl word; hk::hook::a64::assemble<\"...\">+installAt* writes one word per instruction (\"writes\" has the words). A patch at a symbol entry calls the mod at that entry; a patch with an addend or a raw offset is mid-function and replaces an instruction the mod does not re-execute: the generator must run the mod side inside the game function and then continue with the instruction the patch replaced (it is the live word the check reads); a nop replaces it with none.\nCONDITIONAL: \"when\" is \"always\" for installs from hkMain on every boot; otherwise it names what installs it (nn::socket::Initialize is hooked from inside the GameSystem::init hook, after the game has booted; the Nvn addon installs nvnBootstrapLoader from tryInstallBootstrapHook, called at the end of hkMain).\nSYMBOLS: syms/**/*.sym as sail resolves them for game 1.0.0 (@smo:100, build 3ca12dfaaf9c82da): dynamic names, immediate offsets, `= \"mangled\"` aliases and `+ 0xN` arithmetic; R_ redirects give the base mangled symbol plus addend, or a raw main offset. A name listed twice without versions binds to the last entry (marked \"imprecise\"). An R_ alias may spell a name syms/ does not list (syms/ is not the whole dynsym): it is kept as the symbol and marked \"dynamic\". \"exports_in\" names the other modules whose export table carries the same name: the mod binds those through rtld too, and a lifted build takes them from that module.\nSELF: writes into the mod's own module (diag.cpp abort messages) are in self_writes, not sites.\nORDER: sites sorted by module (\"main\", \"sdk\"), then target (symbol+addend; raw offsets last), then kind, write and source: the file is deterministic.",
+ "sites": [
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 1714480
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:176",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 1717984
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:177",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 1784288
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:171",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 1785968
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:136",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 1834480
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/speedboot/BootHooks.hpp:44",
+   "when": "always; installed by installSpeedbootHooks() in src/speedboot/BootHooks.hpp:40",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 1842912
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:115",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 1903360
+   },
+   "write": "replace",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:137",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
+   "backup": "none",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "patch",
+   "target": {
+    "module": "main",
+    "offset": 1997036
+   },
+   "write": "bl",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:118",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114"
+  },
+  {
+   "module": "main",
+   "kind": "patch",
+   "target": {
+    "module": "main",
+    "offset": 1997276
+   },
+   "write": "bl",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:117",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114"
+  },
+  {
+   "module": "main",
+   "kind": "patch",
+   "target": {
+    "module": "main",
+    "offset": 1998604
+   },
+   "write": "bl",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:120",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114"
+  },
+  {
+   "module": "main",
+   "kind": "patch",
+   "target": {
+    "module": "main",
+    "offset": 1998616
+   },
+   "write": "bl",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:119",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 2032240
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/qolHooks.cpp:48",
+   "when": "always; installed by installQolHooks() in src/hooks/qolHooks.cpp:32",
+   "backup": "trampoline",
+   "alias": "R_ZN17AppearSwitchTimer4init",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 2215968
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:186",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "patch",
+   "target": {
+    "module": "main",
+    "offset": 2298832
+   },
+   "write": "bl",
+   "words": 1,
+   "source": "src/hooks/qolHooks.cpp:40",
+   "when": "always; installed by installQolHooks() in src/hooks/qolHooks.cpp:32",
+   "alias": "R_metroCostumeDoor",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 2675696
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:192",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 3815712
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:135",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4089600
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:195",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "alias": "R_ZN14PlayerFunction19initMarioModelActor",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4603488
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:130",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4646816
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:131",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4665056
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/hooks.cpp:205",
+   "when": "always; installed by installOtherHooks() in src/hooks/hooks.cpp:195",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4805472
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/modMenuHooks.cpp:87",
+   "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
+   "backup": "trampoline",
+   "alias": "R_ZN24StageSceneStatePauseMenuC1",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "patch",
+   "target": {
+    "module": "main",
+    "offset": 4806320
+   },
+   "write": "insn:mov w2 #6",
+   "words": 1,
+   "source": "src/hooks/modMenuHooks.cpp:81",
+   "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
+   "writes": [
+    "0x528000c2"
+   ],
+   "alias": "R_ZN24StageSceneStatePauseMenuNrvStateCount",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4808288
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/modMenuHooks.cpp:90",
+   "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4809536
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/modMenuHooks.cpp:93",
+   "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4811744
+   },
+   "write": "replace",
+   "words": 1,
+   "source": "src/hooks/modMenuHooks.cpp:97",
+   "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
+   "backup": "none",
+   "alias": "R_ZN24StageSceneStatePauseMenuExeGuideLabo",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4932144
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/initHooks.cpp:147",
+   "when": "always; installed by installInitHooks() in src/hooks/initHooks.cpp:143",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "patch",
+   "target": {
+    "module": "main",
+    "offset": 4933380
+   },
+   "write": "insn:mov w2 #0x1f",
+   "words": 1,
+   "source": "src/speedboot/BootHooks.hpp:42",
+   "when": "always; installed by installSpeedbootHooks() in src/speedboot/BootHooks.hpp:40",
+   "writes": [
+    "0x528003e2"
+   ],
+   "alias": "R_hakoniwaSetNerveCount",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "patch",
+   "target": {
+    "module": "main",
+    "offset": 4934584
+   },
+   "write": "bl",
+   "words": 1,
+   "source": "src/speedboot/BootHooks.hpp:41",
+   "when": "always; installed by installSpeedbootHooks() in src/speedboot/BootHooks.hpp:40",
+   "alias": "R_hakoniwaSetNerveSetup",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4937440
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/hooks.cpp:199",
+   "when": "always; installed by installOtherHooks() in src/hooks/hooks.cpp:195",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4952112
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:189",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4984592
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/hooks.cpp:202",
+   "when": "always; installed by installOtherHooks() in src/hooks/hooks.cpp:195",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 4984832
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/hooks.cpp:203",
+   "when": "always; installed by installOtherHooks() in src/hooks/hooks.cpp:195",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 5019280
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:170",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 5024448
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:174",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 5061648
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/syncHooks.cpp:169",
+   "when": "always; installed by installSyncHooks() in src/hooks/syncHooks.cpp:166",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 5117728
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/initHooks.cpp:146",
+   "when": "always; installed by installInitHooks() in src/hooks/initHooks.cpp:143",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 5122464
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/hooks.cpp:197",
+   "when": "always; installed by installOtherHooks() in src/hooks/hooks.cpp:195",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 5130880
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:134",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 5369136
+   },
+   "write": "replace",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:129",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
+   "backup": "none",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 5369264
+   },
+   "write": "replace",
+   "words": 1,
+   "source": "src/hooks/qolHooks.cpp:35",
+   "when": "always; installed by installQolHooks() in src/hooks/qolHooks.cpp:32",
+   "backup": "none",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 5369392
+   },
+   "write": "replace",
+   "words": 1,
+   "source": "src/hooks/qolHooks.cpp:34",
+   "when": "always; installed by installQolHooks() in src/hooks/qolHooks.cpp:32",
+   "backup": "none",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 6660880
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/gameModeHooks.cpp:133",
+   "when": "always; installed by installGameModeHooks() in src/hooks/gameModeHooks.cpp:114",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 7656256
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/initHooks.cpp:148",
+   "when": "always; installed by installInitHooks() in src/hooks/initHooks.cpp:143",
+   "backup": "trampoline",
+   "alias": "R_ZN2al17initActorInitInfo",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 7986800
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/modMenuHooks.cpp:104",
+   "when": "always; installed by installModMenuHooks() in src/hooks/modMenuHooks.cpp:78",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 8032304
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/qolHooks.cpp:38",
+   "when": "always; installed by installQolHooks() in src/hooks/qolHooks.cpp:32",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 8034176
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/initHooks.cpp:145",
+   "when": "always; installed by installInitHooks() in src/hooks/initHooks.cpp:143",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 9715040
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "src/hooks/initHooks.cpp:144",
+   "when": "always; installed by installInitHooks() in src/hooks/initHooks.cpp:143",
+   "backup": "trampoline",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "main",
+   "kind": "hook",
+   "target": {
+    "module": "main",
+    "offset": 9942320
+   },
+   "write": "replace",
+   "words": 1,
+   "source": "src/hooks/hooks.cpp:196",
+   "when": "always; installed by installOtherHooks() in src/hooks/hooks.cpp:195",
+   "backup": "none",
+   "symfile": "syms141/smo130.sym"
+  },
+  {
+   "module": "sdk",
+   "kind": "hook",
+   "target": {
+    "module": "sdk",
+    "symbol": "_ZN2nn6socket10InitializeEPvmmi"
+   },
+   "write": "replace",
+   "words": 1,
+   "source": "src/hooks/initHooks.cpp:39",
+   "when": "when the gameSystemInit hook runs (installed inside its replacement, not at boot)",
+   "backup": "none",
+   "symfile": "syms/nn/socket.sym"
+  },
+  {
+   "module": "sdk",
+   "kind": "hook",
+   "target": {
+    "module": "sdk",
+    "symbol": "nvnBootstrapLoader"
+   },
+   "write": "trampoline",
+   "words": 1,
+   "source": "sys/addons/Nvn/src/hk/gfx/NvnBootstrapOverride.cpp:144",
+   "when": "always; installed by tryInstallBootstrapHook() in sys/addons/Nvn/src/hk/gfx/NvnBootstrapOverride.cpp:142",
+   "backup": "trampoline",
+   "symfile": "syms/nvn.sym"
+  }
+ ],
+ "self_writes": [
+  {
+   "source": "sys/hakkun/core/src/hk/diag/diag.cpp:91",
+   "write": "rodata",
+   "note": "diag.cpp setAbortMsg: the mod's own dynsym and strtab (getSelfModule), used by BreakWithMessage for the crash report"
+  },
+  {
+   "source": "sys/hakkun/core/src/hk/diag/diag.cpp:92",
+   "write": "rodata",
+   "note": "diag.cpp setAbortMsg: the mod's own dynsym and strtab (getSelfModule), used by BreakWithMessage for the crash report"
+  }
+ ],
+ "unresolved": [],
+ "report": {}
+}

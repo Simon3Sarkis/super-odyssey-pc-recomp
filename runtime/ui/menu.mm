@@ -2350,8 +2350,8 @@ static void tab_audio(void) {
 
 // The online mod's server (runtime/smooit.h, settings smoo_server): smoo.it's public list, one row that starts the
 // download in the background and one refresh button. "Ask in the game" (the first choice, the empty setting) is
-// today's behaviour: the mod's own keyboard asks for the address. Picking a server only sets what the keyboard is
-// filled in with - the mod keeps its own copy in its save, so it is switched from the mod's menu, with this prefill.
+// today's behaviour: the mod's own keyboard asks for the address. A picked server is given to the mod at the next start
+// (main.c give_mod_server), once: the mod keeps it in its own save, and its own menu can still change it.
 static void online_server_rows(void) {
     const char *cur = g_settings.smoo_server;
     if (!g_settings.online) {
@@ -2392,9 +2392,8 @@ static void online_server_rows(void) {
     else if (status[0]) snprintf(extra, sizeof extra, "\n\n%s", status);
     char desc[1400];
     snprintf(desc, sizeof desc,
-             "The list comes from smoo.it. The online mod asks for a server the first time and keeps it in its save. "
-             "To switch later, pick one here and then use the mod's own menu (pause menu -> the mod's settings -> "
-             "Change Server IP / Port): the keyboard comes filled in.%s%s",
+             "The list comes from smoo.it. The game joins the server you pick from its next start. The mod's own menu "
+             "(pause menu -> the mod's settings) can switch while you play.%s%s",
              cur[0] && sel == 0 ? "\n\nThe server saved now isn't in the list." : "", extra);
     int choice = sel;
     opt_next_dropdown();
@@ -2405,6 +2404,7 @@ static void online_server_rows(void) {
             const SmooServer *s = &srv[order[choice - 1]];
             snprintf(g_settings.smoo_server, sizeof g_settings.smoo_server, "%s:%d", s->host, s->port);
         }
+        g_settings.smoo_server_used[0] = 0;
         settings_save();
     }
     {   // One's own server, not in smoo.it's list (#266): "host:port" (the mod's port 1027 when none is given). Only
@@ -2413,19 +2413,19 @@ static void online_server_rows(void) {
         if (!opt_text_editing("Custom server")) snprintf(typed, sizeof typed, "%s", sel == 0 ? cur : "");
         if (opt_text("Custom server", typed, sizeof typed, "host:port",
                      "Your own server, or one that isn't in the list: its address and port, e.g. 192.168.1.20:1027 "
-                     "(1027 when no port is given). Then, as with a picked server, the mod's keyboard comes filled in "
-                     "with it. Empty: ask in the game.")) {
+                     "(1027 when no port is given). Used from the next start. Empty: ask in the game.")) {
             char host[96];
             int port = 1027;
             const char *colon = strrchr(typed, ':');
             size_t hl = colon ? (size_t)(colon - typed) : strlen(typed);
             snprintf(host, sizeof host, "%.*s", (int)(hl < sizeof host ? hl : sizeof host - 1), typed);
             if (colon) port = atoi(colon + 1);
-            bool ok = host[0] && strlen(host) < SMOOIT_HOST_MAX && port > 0 && port < 65536 && !strchr(host, ' ') &&
+            bool ok = smooit_host_ok(host) && port > 0 && port < 65536 &&
                       (strchr(host, '.') || !strcmp(host, "localhost"));
             if (!typed[0]) g_settings.smoo_server[0] = 0, settings_save();
             else if (ok) {
                 snprintf(g_settings.smoo_server, sizeof g_settings.smoo_server, "%s:%d", host, port);
+                g_settings.smoo_server_used[0] = 0;
                 settings_save();
             }  // (not an address: the saved one stays, and the row shows it again)
         }
@@ -2503,11 +2503,11 @@ static void online_section(void) {
     } else {
         snprintf(value, sizeof value, "%s", tr("Not downloaded"));
     }
-    const char *credit = tr("SMOO-Plus is by its authors, under the MIT licence. This copy comes from their GitHub "
+    const char *credit = tr("SMOO-Plus is by its authors, under the MIT licence. This copy comes from the recomp fork's GitHub "
                             "release (github.com/mitch030504/SMOO-Plus/releases); the zip and the code in it are checked "
                             "against the release's SHA-256 before anything is used.");
     if (busy) {
-        snprintf(sdesc, sizeof sdesc, tr("Downloading SMOO-Plus (about 2.5 MB) from its authors' GitHub release, in the "
+        snprintf(sdesc, sizeof sdesc, tr("Downloading SMOO-Plus (about 4 MB) from the recomp fork's GitHub release, in the "
                                          "background, so the game doesn't pause. Nothing is installed until the whole "
                                          "download is checked.\n\n%s"), credit);
     } else if (st.state == SMOO_INSTALL_FAILED) {
@@ -2519,8 +2519,8 @@ static void online_section(void) {
         else if (own)
             snprintf(which, sizeof which, tr("Your copy in mods/ runs instead (%s)."), own->code_name);
         else if (dl_state == MOD_CODE_NEEDS_GAME)
-            snprintf(which, sizeof which, "%s", tr("It needs game 1.0.0, and these game files are another version, so it "
-                                                   "can't run."));
+            snprintf(which, sizeof which, "%s", tr("It is for another version of the game than these files, so it can't "
+                                                   "run."));
         else if (codemod_state()->downloaded)
             snprintf(which, sizeof which, "%s", tr("The downloaded copy runs with the game's own code at this start."));
         else if (dl_state == MOD_CODE_ACTIVE || dl_state == MOD_CODE_NEEDS_ONLINE)
@@ -2529,15 +2529,15 @@ static void online_section(void) {
         else
             snprintf(which, sizeof which, "%s", tr("The game can't run this copy; the log says why."));
         // (its name and version: the release runtime/codemod.h pins, the only one the app installs)
-        snprintf(sdesc, sizeof sdesc, "%s %s\n\n%s", CODEMOD_SMOO_NAME ".", which, credit);
+        snprintf(sdesc, sizeof sdesc, "%s. %s\n\n%s", codemod_smoo_pin(rt_data_root())->name, which, credit);
     } else {
         snprintf(sdesc, sizeof sdesc, tr("Not downloaded yet. With Online multiplayer (SMOO-Plus) on, the game downloads it "
-                                         "(about 2.5 MB); you can also put a release in mods/ yourself.\n\n%s"), credit);
+                                         "(about 4 MB); you can also put a release in mods/ yourself.\n\n%s"), credit);
     }
     opt_disable_next();
     opt_action("SMOO-Plus", value, sdesc);
     if (!busy && st.state == SMOO_INSTALL_FAILED) {
-        if (opt_action("Retry the download", "", tr("Downloads SMOO-Plus again from its authors' GitHub release, in the "
+        if (opt_action("Retry the download", "", tr("Downloads SMOO-Plus again from the recomp fork's GitHub release, in the "
                                                      "background. Nothing is installed until the whole download is "
                                                      "checked.")))
             smoo_install_retry(rt_data_root());
@@ -2569,9 +2569,9 @@ static void tab_mods(float scale) {
                       "If two mods change the same file, the one higher in the list wins.\n\nCode mods: IPS and pchtxt "
                       "patches in a mod's exefs folder work (mods/<Mod name>/exefs/...) - switching one on or off "
                       "rebuilds the patched parts of the game code at the next start. Of the mods that add their own "
-                      "program (subsdk), the known SMOO-Plus builds for game 1.0.0 run with Online multiplayer "
-                      "(SMOO-Plus) on: on Linux every known release; on Windows and macOS only the recomp fork's "
-                      "SR-1.0.0 build. Online play is in the Online section below, which downloads that build for you - a "
+                      "program (subsdk), the known SMOO-Plus builds run with Online multiplayer (SMOO-Plus) on, "
+                      "each for its own version of the game: on Linux every known release; on Windows and macOS only the "
+                      "recomp fork's builds. Online play is in the Online section below, which downloads that build for you - a "
                       "SMOO-Plus release put in this folder still works, and wins over the downloaded one. Other subsdk "
                       "mods can't be used, and while one of these runs, IPS / pchtxt patches are left out.";
     opt_begin("##mods", scale);
@@ -2588,7 +2588,7 @@ static void tab_mods(float scale) {
         bool code = m->code_state != MOD_CODE_NONE;
         if (code) {
             if (m->code_state == MOD_CODE_ACTIVE) {
-                k += snprintf(d + k, sizeof d - k, "A code mod: %s, for game 1.0.0.\n\n", m->code_name);
+                k += snprintf(d + k, sizeof d - k, "A code mod: %s, for game %s.\n\n", m->code_name, m->code_game);
                 if (m->code_blocked)
                     k += snprintf(d + k, sizeof d - k, "Another code mod is on, and only one can run: while both are on, "
                                   "neither does. Switch one off.\n\n");
@@ -2597,8 +2597,8 @@ static void tab_mods(float scale) {
                                   // (a code mod that reaches a server: the Online setting lets it, off as the vanilla Switch)
                                   m->on && !g_settings.online ? " It needs Online multiplayer (SMOO-Plus) on (Settings > Online) to reach a server." : "");
             } else if (m->code_state == MOD_CODE_NEEDS_GAME) {
-                k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs game 1.0.0, and these game files are "
-                              "another version, so it can't run.\n\n", m->code_name);
+                k += snprintf(d + k, sizeof d - k, "A code mod: %s. It needs game %s, and these game files are "
+                              "another version, so it can't run.\n\n", m->code_name, m->code_game);
             } else if (m->code_state == MOD_CODE_NEEDS_OS) {
                 k += snprintf(d + k, sizeof d - k, tr_fmt("A code mod: %s. This build of it can't run on %s (its memory "
                               "mapping needs Linux); the recomp fork's build of the same release can.\n\n"), m->code_name,

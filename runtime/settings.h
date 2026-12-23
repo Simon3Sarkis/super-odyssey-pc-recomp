@@ -248,6 +248,8 @@ typedef struct {
                            // most 32 bytes of UTF-8; "" = Link (settings_player_name; services/acc.c; read at start)
     char smoo_server[96];  // the online mod's server the menu picked, "host:port"; "" = no choice, ask in the game
                            // (settings_smoo_server; runtime/smooit.c, hle/swkbd.c)
+    char smoo_server_used[96];  // the pick the mod was last given (main.c give_mod_server): given once, so a server
+                                // chosen in the mod's own menu later stays; a new pick in the menu clears it
     // HDR (nvn/vulkan/device.c swapchain, exec.c present_view and the game's HDR composite, maxwell/translate.c
     // comp_hdr): an HDR10 window (PQ, BT.2020) where the display offers it, and the game's own highlights kept above
     // SDR white instead of its tone curve flattening them (native, not an expansion of the finished picture)

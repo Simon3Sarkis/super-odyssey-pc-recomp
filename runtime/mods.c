@@ -320,21 +320,22 @@ bool mods_download_root(char *out, size_t cap) { return mods_online_dir(rt_data_
 // The downloaded copy's exefs/subsdk4 - what makes it installed (the installer publishes only a checked copy) - and its
 // ModInfo, filled as scan_once would for a mod in mods/. Its id ends in /romfs, as a mod's does: mods_files walks its
 // romfs/ and code_dirs strips the last part for its exefs/. code_state hashes the file once here (a known release:
-// ACTIVE with Online multiplayer on and 1.0.0's game files).
+// ACTIVE with Online multiplayer on and its version's game files).
 bool mods_download_info(ModInfo *out) {
     char root[1024], sub[1500], dir[1500];
     if (!out || !mods_download_root(root, sizeof root)) return false;
-    snprintf(sub, sizeof sub, "%s/%s/exefs/subsdk4", root, CODEMOD_SMOO_FOLDER);
+    const char *folder = codemod_smoo_pin(rt_data_root())->folder;
+    snprintf(sub, sizeof sub, "%s/%s/exefs/subsdk4", root, folder);
     struct stat sb;
     if (stat(sub, &sb) != 0 || S_ISDIR(sb.st_mode)) return false;
     memset(out, 0, sizeof *out);
-    snprintf(out->id, sizeof out->id, "%s/romfs", CODEMOD_SMOO_FOLDER);
+    snprintf(out->id, sizeof out->id, "%s/romfs", folder);
     mod_name(out->id, out->name, sizeof out->name);
     snprintf(out->root, sizeof out->root, "%s", root);
     out->managed = true;
     out->on = true;
     out->code = true;
-    snprintf(dir, sizeof dir, "%s/%s/romfs", root, CODEMOD_SMOO_FOLDER);
+    snprintf(dir, sizeof dir, "%s/%s/romfs", root, folder);
     out->romfs = is_dir(dir);
     if (out->romfs) out->files = count_files(dir, "", out);
     code_state(out, codemod_known);

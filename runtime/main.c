@@ -10,6 +10,7 @@
 #include "diagnostics.h"
 #include "paths.h"
 #include "settings.h"
+#include "smooit.h"
 #include "smoo_install.h"
 #include "hle.h"
 #include "kernel.h"
@@ -205,6 +206,26 @@ void codemod_off(void) {
     s->mod = NULL;  // (its path, hash and base stay: only what runs is none)
 }
 
+// The server picked in the menu, and smoo.it's list, for the online mod about to run (runtime/smooit.h)
+static void give_mod_server(void) {
+    extern const char *g_save_dir;  // services/fs.c
+    const char *save = getenv("ODYSSEY_SAVE_DIR"), *server = settings_smoo_server();
+    char sd[1100];
+    snprintf(sd, sizeof sd, "%s/sdcard", save ? save : g_save_dir);
+    SmooServer list[SMOOIT_MAX_SERVERS];
+    smooit_mod_list(sd, list, smooit_list(list, SMOOIT_MAX_SERVERS));
+    bool picked = server == g_settings.smoo_server;  // (else ODYSSEY_SMOO_SERVER, for this start only)
+    if (!server[0] || (picked && !strcmp(server, g_settings.smoo_server_used))) return;
+    if (!smooit_mod_server(sd, server)) {
+        LOG("[online] the picked server \"%s\" couldn't be given to the mod\n", server);
+        return;
+    }
+    LOG("[online] the mod uses the picked server from this start: %s\n", server);
+    if (!picked) return;
+    snprintf(g_settings.smoo_server_used, sizeof g_settings.smoo_server_used, "%s", server);
+    settings_save();
+}
+
 static void boot(const char *root) {
     char exefs[1024], romfs[1024], npdm_path[1024];
     snprintf(exefs, sizeof exefs, "%s/exefs", root);
@@ -245,6 +266,7 @@ static void boot(const char *root) {
     // A code mod's text as loaded, for its trampolines' backups (runtime/dispatch.c: rt_tramp_init). Nothing without one.
     if (loader_module("subsdk4")) rt_tramp_init();
     { extern void settings_load(void); settings_load(); }
+    if (codemod_state()->mod) give_mod_server();
     kernel_init();
     dispatch_init();
     if (game_is_odyssey()) {

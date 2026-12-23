@@ -38,6 +38,17 @@ typedef struct {
 // SMOOIT_MAX_SERVERS); 0 for garbage, an empty list or a bad argument.
 int smooit_parse(const char *json, size_t len, SmooServer *out, int max);
 
+// A host name or IPv4 address: ASCII letters, digits, '.', '-' and '_', shorter than SMOOIT_HOST_MAX. Anything else in
+// the downloaded list, the menu or the settings file never reaches the mod.
+bool smooit_host_ok(const char *host);
+
+// The files the online mod reads from its SD card folder (sd = <save>/sdcard; the mod: src/saveManager.cpp and
+// src/Scene/StageSceneStateModConfig.cpp). Server.txt: the picked server ("host:port"), which the mod takes over once
+// and deletes. ServerList.txt: the list for the mod's own server browser; one the player made is left alone.
+// False: nothing was written.
+bool smooit_mod_server(const char *sd, const char *server);
+bool smooit_mod_list(const char *sd, const SmooServer *list, int n);
+
 // The cached list (the last successful download, else <data root>/smoo-servers.json from an earlier run). Loads the
 // file on the first call. Safe to call from the menu thread while a refresh runs. Returns the number written, at most
 // max (and SMOOIT_MAX_SERVERS).

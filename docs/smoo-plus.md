@@ -7,20 +7,29 @@ off the port behaves exactly as without this feature - no network, and no SMOO-P
 
 ## Playing
 
-1. Set up the game as usual, from **version 1.0.0** game files (SMOO-Plus is made for 1.0.0, not 1.4.1).
+1. Set up the game as usual, from **version 1.0.0 or 1.4.1** game files. There is a build of the mod for each, and the
+   app downloads the one for your game. Players on both versions can play together.
 2. Open **Settings > Online** and turn **Online multiplayer (SMOO-Plus)** on. Set a **Player name** there too.
-3. The app downloads SMOO-Plus from the mod's own GitHub release in the background (about 2.5 MB), checks it, and keeps
-   it next to your game files (`online/SMOO-Plus-SR-recomp/`): there is no zip to unzip and nothing to put in `mods/`.
+3. The app downloads SMOO-Plus from the mod's own GitHub release in the background (about 4 MB), checks it, and keeps
+   it next to your game files (`online/SMOO-Plus-recomp-game100/`, or `-game141/`): there is no zip to unzip and nothing to put in `mods/`.
    The row under the switch says when it is installed; if it can't be downloaded, it says why and has **Retry**. With
    the switch on, a start that finds no whole copy (after **Remove the downloaded SMOO-Plus**, or after a copy failed
    its check) and no runnable copy of your own in `mods/` starts the download then too, without opening this page; the
    next time the menu is opened, a corner note says SMOO-Plus is ready (its code applies at the next start).
 4. Restart the game. The next start builds the game code once more, with the mod's hooks in it (a few minutes, like the
    first setup).
-5. The mod asks for a server the first time. **Settings > Online > Server** lists the public servers from smoo.it; the
-   pick fills in the mod's keyboard.
+5. **Settings > Online > Server** lists the public servers from smoo.it, and takes your own server's address. The game
+   joins your pick from its next start. Without one the mod asks for a server the first time. Its own menu can change
+   it too (pause menu > the mod's settings), and shows the same list.
 
-The copy the app downloads is the recomp fork's **SR-1.0.0** build
+**Hide & Seek, Sardines and Freeze Tag**: pause menu > the mod's settings > Game Mode Settings picks the mode. Then
+**L + D-pad Left** starts and stops playing it, and **L + D-pad Down** resets the timer. Everyone has to pick the same mode.
+
+**Game 1.4.1's extra outfits**: other players see them only on a server that says it supports 1.4.1, such as the recomp's
+own ([Smoo-Plus-Server](https://github.com/mitch030504/Smoo-Plus-Server), branch `recomp`). On any other server, smoo.it's
+included, others see plain Mario instead, because a 1.0.0 game doesn't have those outfits.
+
+The copy the app downloads is the recomp fork's **recomp-1.0** build
 ([mitch030504/SMOO-Plus](https://github.com/mitch030504/SMOO-Plus/releases)), the only known build whose code runs on
 Windows, Linux and macOS. The app pins the release's zip and its `subsdk4` by SHA-256 and refuses anything else: a
 damaged download, or code that isn't that release's, is never unpacked or used.
@@ -37,13 +46,15 @@ multiplayer (SMOO-Plus)** on. The known builds (others are refused, with the rea
 
 | Build | Windows | Linux | macOS |
 |---|---|---|---|
-| SMOO-Plus SR-1.0.0, recomp fork build (the one Settings > Online downloads) | yes | yes | yes |
+| SMOO-Plus recomp-1.0 for game 1.0.0 (the one Settings > Online downloads; has the game modes) | yes | yes | yes |
+| SMOO-Plus recomp-1.0 for game 1.4.1 (the same, for that version) | yes | yes | yes |
+| SMOO-Plus SR-1.0.0, recomp fork build | yes | yes | yes |
 | SMOO-Plus SR-1.0.0 (official release) | no - its memory aliases can't be mapped on Windows | yes | no - same reason |
 | SMOO-Plus 0.6.0-pre (official release) | no - same reason | yes | no - same reason |
 
-The recomp fork build is SR-1.0.0 with two changes: a NULL check (the official build crashes on a first boot without a
-save) and LibHakkun mapping its memory aliases at 64 KB-aligned addresses, which Windows requires and macOS' 16 KB pages
-accept.
+recomp-1.0 is SR-1.0.0 with the three game modes added and with everything it receives checked, so that a bad server or
+player can't crash the game. It plays on the same servers. All other builds in this table are for game 1.0.0. The fork's builds map their memory aliases at 64 KB-aligned
+addresses, which Windows requires and macOS' 16 KB pages accept.
 
 ## How it works
 
@@ -56,7 +67,7 @@ accept.
   no whole copy installed (`smoo_install_boot`) - downloads the release
   (`runtime/download.h`, the updater's HTTPS transport), checks the zip's size and SHA-256, unpacks it with bsdtar
   (Windows' system tar) into a temporary folder, checks the unpacked `subsdk4`'s SHA-256 and its `romfs/`, and only then
-  renames it into `online/SMOO-Plus-SR-recomp/` - so the game's scan only ever sees a whole, checked copy. The scan
+  renames it into `online/SMOO-Plus-recomp-game100/` (or `-game141/`), and removes an earlier release's copy - so the game's scan only ever sees a whole, checked copy. The scan
   treats it as a switched-on code mod while the switch is on (its `romfs/` layered under the player's own mods'),
   which is what makes the setup build its library at the next start exactly as a `mods/` install does. The release
   itself can't ship with the app: its `romfs/` holds modified copies of the game's own layout files.
@@ -67,6 +78,8 @@ accept.
   below main's for itself (0xFC0000000-0x7000000000, which a fixed allocation there can't have), so on macOS the slot is
   reserved at the highest free 16 MB below 0xF00000000 - and when there is none, the mod doesn't run that boot (the
   reason is in the log) and the game starts without it.
+- **The server** (`runtime/main.c` `give_mod_server`, `runtime/smooit.c`): the menu's pick goes to the mod once, as
+  `<save>/sdcard/SMOO-Plus/Server.txt`, and smoo.it's list as `ServerList.txt` there (one you wrote yourself is kept).
 - **The network** (`runtime/services/bsd.c`, `sfdnsres.c`): the Switch's socket and DNS services on the host's sockets,
   only while the setting is on (`nn::nifm` reports no network otherwise, as a Switch without a connection).
 - **Without a server** (`runtime/hle/smoo_heap.c`, #288): the mod makes a packet of where Mario is every step and

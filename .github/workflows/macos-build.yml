@@ -43,15 +43,11 @@ jobs:
       # tests/smoo_install_test.c unpacks it and tests/download_https_test.c fetches it again through the transport
       # itself - the one step that allows the network (ODYSSEY_TEST_NETWORK=1; other runs skip that test).
       - name: Download the SMOO-Plus release zip
-        run: |
-          ZIP="$RUNNER_TEMP/SMOO-Plus-SR-1.0.0-recomp.zip"
-          curl -fsSL --proto '=https' --proto-redir '=https' -o "$ZIP" \
-            "https://github.com/mitch030504/SMOO-Plus/releases/download/sr-1.0.0-recomp.1/SMOO-Plus-SR-1.0.0-recomp.zip"
-          echo "65012748f41becf4fabb6160f8eb9581e7667df3625706adc9d355a940f1c1b5  $ZIP" | shasum -a 256 -c -
+        run: tools/fetch_smoo_zip.sh "$RUNNER_TEMP/smoo-plus.zip"
       - name: Test the SMOO-Plus download and installer
         env:
           ODYSSEY_TEST_NETWORK: '1'
-        run: make test-smoo-install SMOO_ZIP="$RUNNER_TEMP/SMOO-Plus-SR-1.0.0-recomp.zip"
+        run: make test-smoo-install SMOO_ZIP="$RUNNER_TEMP/smoo-plus.zip"
       - name: Log on failure
         if: failure()
         run: |

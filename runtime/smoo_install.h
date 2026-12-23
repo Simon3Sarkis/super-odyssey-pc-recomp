@@ -1,9 +1,11 @@
 // Settings > Online's own copy of SMOO-Plus (runtime/smoo_install.c): one switch, and the release is downloaded,
 // checked and put where the game finds it - no zip to unzip into mods/. The release's zip and the code in it are the
-// ones runtime/codemod.h pins (its URL, size and both SHA-256); nothing unverified is unpacked, published or used.
+// ones runtime/codemod.h pins for the player's game version (URL, size and both SHA-256); nothing unverified is unpacked, published or used.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+
+#include "codemod.h"  // CodeModPin
 
 enum { SMOO_INSTALL_IDLE, SMOO_INSTALL_DOWNLOAD, SMOO_INSTALL_VERIFY, SMOO_INSTALL_EXTRACT, SMOO_INSTALL_PUBLISH,
        SMOO_INSTALL_READY, SMOO_INSTALL_FAILED, SMOO_INSTALL_CANCELLED };
@@ -43,8 +45,8 @@ void smoo_install_cancel(void);
 bool smoo_install_remove(const char *data_root);
 // The two checks the download goes through before anything is unpacked or used, on their own: the zip's size and SHA-256,
 // and an unpacked copy's (its exefs/subsdk4's SHA-256 and its romfs/). False, why set: it isn't the release's.
-bool smoo_install_check_zip(const char *zip, char *why, size_t cap);
-bool smoo_install_check_dir(const char *dir, char *why, size_t cap);
+bool smoo_install_check_zip(const CodeModPin *pin, const char *zip, char *why, size_t cap);
+bool smoo_install_check_dir(const CodeModPin *pin, const char *dir, char *why, size_t cap);
 #ifdef __cplusplus
 }
 #endif

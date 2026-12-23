@@ -832,7 +832,9 @@ void input_mouse_window(SDL_Window *w) {
         menu_let_go();
         if (id && id != input_cappy_id()) use_pad(SDL_GetGamepadFromID(id)), recompute_pad();
     }
+    uint32_t cappy = input_cappy_id();
     input_cappy_service(input_primary_id());
+    if (mario_choice.on && cappy && cappy != input_cappy_id()) menu_let_go();  // (left out too, now that it isn't Cappy's)
     bool want = w && g_settings.mouse_camera && !host_test && !menu_input_captured() && SDL_GetKeyboardFocus() == w &&
                 !in_game_menu();  // (in the game's menus the pointer is free: it points at their items)
     if (want == SDL_GetWindowRelativeMouseMode(w)) { mouse_held = want; return; }

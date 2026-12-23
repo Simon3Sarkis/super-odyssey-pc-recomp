@@ -626,9 +626,9 @@ static int host_poll_once(GPollFd *fds, int n, int timeout_ms) {
 }
 
 // A wait on n host pollfds (the guest's events in; the ready count out in *ready, every revents set) in slices, off
-// the guest cores, to timeout_ns (0: no limit). False with *e on error.
-static bool host_poll_wait(GPollFd *hp, int n, uint64_t timeout_ns, int *ready, int *e) {
-    uint64_t deadline = timeout_ns ? plat_now_ns() + timeout_ns : 0;
+// the guest cores, to timeout_ns (0: one look; -1: no limit). False with *e on error.
+static bool host_poll_wait(GPollFd *hp, int n, int64_t timeout_ns, int *ready, int *e) {
+    uint64_t deadline = timeout_ns >= 0 ? plat_now_ns() + (uint64_t)timeout_ns : UINT64_MAX;
     *ready = 0;
     kernel_ungated_begin();
     for (;;) {
@@ -642,7 +642,7 @@ static bool host_poll_wait(GPollFd *hp, int n, uint64_t timeout_ns, int *ready, 
             *ready = r;
             break;
         }
-        if (bsd_is_stopped() || (deadline && plat_now_ns() >= deadline)) break;
+        if (bsd_is_stopped() || plat_now_ns() >= deadline) break;
         bsd_sleep_ms(BSD_SLICE_MS);
     }
     kernel_ungated_end();
@@ -809,13 +809,14 @@ static void cmd_select(IpcReq *req, IpcResp *resp) {
         free(hp), free(gfd);
         return ret_errno(resp, -1, G_EBADF);
     }
-    uint64_t timeout_ns = 0;
+    int64_t timeout_ns = -1;
     if (!tv.is_null) {
         if (tv.sec < 0 || tv.usec < 0 || tv.usec >= 1000000) {
             free(hp), free(gfd);
             return ret_errno(resp, -1, G_EINVAL);
         }
-        timeout_ns = (uint64_t)tv.sec * 1000000000ull + (uint64_t)tv.usec * 1000ull;
+        if (tv.sec > INT32_MAX) tv.sec = INT32_MAX;  // (68 years: the product below stays in range)
+        timeout_ns = tv.sec * 1000000000ll + tv.usec * 1000ll;
     }
     int ready = 0, e = 0;
     if (n) {
@@ -823,8 +824,8 @@ static void cmd_select(IpcReq *req, IpcResp *resp) {
             free(hp), free(gfd);
             return ret_errno(resp, -1, e);
         }
-    } else if (timeout_ns) {
-        bsd_pause_ns(timeout_ns);  // (nothing to wait for: the timeout itself, in slices)
+    } else if (timeout_ns > 0) {
+        bsd_pause_ns((uint64_t)timeout_ns);  // (nothing to wait for: the timeout itself, in slices)
     }
     ready = 0;
     for (int s = 0; s < 3; s++) {
@@ -879,7 +880,7 @@ static void cmd_poll(IpcReq *req, IpcResp *resp) {
         free(orig), free(hp);
         return ret_errno(resp, -1, G_EBADF);
     }
-    uint64_t timeout_ns = timeout >= 0 ? (uint64_t)timeout * 1000000ull : 0;
+    int64_t timeout_ns = timeout >= 0 ? timeout * 1000000ll : -1;
     int ready = 0, e = 0;
     if (!host_poll_wait(hp, nfds, timeout_ns, &ready, &e)) {
         free(orig), free(hp);
@@ -957,11 +958,15 @@ static bool try_send(BsdSock *s, void *vp, int32_t *ret, int *e) {
     IoCtx *c = vp;
     const char *src = (const char *)(uintptr_t)c->buf->addr;
     int len = (int)c->buf->size;
+    int flags = msg_flags(c->flags);
+#ifdef MSG_NOSIGNAL
+    flags |= MSG_NOSIGNAL;  // (a peer that is gone is the guest's EPIPE, never a SIGPIPE for the whole game)
+#endif
     ssize_t n;
     if (c->has_addr)
-        n = sendto(s->host, src, len, msg_flags(c->flags), (const struct sockaddr *)&c->from, (int)sizeof c->from);
+        n = sendto(s->host, src, len, flags, (const struct sockaddr *)&c->from, (int)sizeof c->from);
     else
-        n = send(s->host, src, len, msg_flags(c->flags));
+        n = send(s->host, src, len, flags);
     if (n < 0) {
         *e = bsd_errno(bsd_host_error());
         return false;
@@ -1052,7 +1057,7 @@ static void cmd_recvfrom(IpcReq *req, IpcResp *resp) {
 
 // Send (10) / Write (24): (fd, [flags]) with the data in (a 0x21 buffer); SendTo (11) adds its sockaddr_in.
 static void do_send(IpcReq *req, IpcResp *resp, bool is_write, bool to) {
-    int32_t fd = IN(int32_t, 0), flags = (is_write || to) ? IN(int32_t, 4) : 0;
+    int32_t fd = IN(int32_t, 0), flags = is_write ? 0 : IN(int32_t, 4);
     IpcBuf *b = in_buf(req, 0);
     IpcBuf *addr = to ? in_buf(req, 1) : NULL;
     BsdSock *s = sock_take(fd);
@@ -1336,8 +1341,15 @@ static int get_sockopt_value(BsdSock *s, int32_t level, int32_t name, unsigned c
     if (!sockopt_host(level, name, &hl, &hn)) return G_EOPNOTSUPP;
     struct timeval tv;
     if (level == G_SOL_SOCKET && (name == G_SO_SNDTIMEO || name == G_SO_RCVTIMEO)) {
+#ifdef _WIN32  // (Winsock's timeouts are a DWORD of milliseconds, not a timeval)
+        DWORD ms = 0;
+        socklen_t len = sizeof ms;
+        int r = getsockopt(s->host, hl, hn, (char *)&ms, &len);
+        tv.tv_sec = (long)(ms / 1000), tv.tv_usec = (long)(ms % 1000) * 1000;
+#else
         socklen_t len = sizeof tv;
         int r = getsockopt(s->host, hl, hn, (char *)&tv, &len);
+#endif
         if (r < 0) return bsd_errno(bsd_host_error());
         GSelectTimeval g = {(int64_t)tv.tv_sec, (int64_t)tv.tv_usec, 0};
         uint64_t n = cap < sizeof g ? cap : sizeof g;
@@ -1400,14 +1412,20 @@ static void cmd_set_sockopt(IpcReq *req, IpcResp *resp) {
     }
     int r;
     if (level == G_SOL_SOCKET && (name == G_SO_SNDTIMEO || name == G_SO_RCVTIMEO)) {
-        // The guest's FreeBSD timeval (16 bytes) as the host's (its own layout: a 32-bit timeval on Windows).
+        // The guest's FreeBSD timeval (16 bytes) as the host's (its own layout; a DWORD of milliseconds on Windows).
         GSelectTimeval g;
         memset(&g, 0, sizeof g);
         memcpy(&g, (const void *)(uintptr_t)v->addr, v->size < sizeof g ? (size_t)v->size : sizeof g);
+#ifdef _WIN32
+        // (rounded up: under a millisecond must not become 0, no limit; past Winsock's range: no limit)
+        DWORD ms = g.sec < 0 || g.sec > 4000000 ? 0 : (DWORD)(g.sec * 1000 + (g.usec + 999) / 1000);
+        r = setsockopt(s->host, hl, hn, (const char *)&ms, (socklen_t)sizeof ms);
+#else
         struct timeval tv;
         tv.tv_sec = (time_t)g.sec;
-        tv.tv_usec = (long)g.usec;  // (suseconds_t on Linux, the same width as long there; Windows' is long too)
+        tv.tv_usec = (long)g.usec;  // (suseconds_t on Linux, the same width as long there)
         r = setsockopt(s->host, hl, hn, (const char *)&tv, (socklen_t)sizeof tv);
+#endif
     } else
         r = setsockopt(s->host, hl, hn, (const char *)(uintptr_t)v->addr, (socklen_t)v->size);
     if (r) e = bsd_errno(bsd_host_error());

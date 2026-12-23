@@ -97,9 +97,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.inputs.version }}
         run: |
-          TAG="v${{ github.event.inputs.version }}"
+          TAG="v$VERSION"
           # create the release if it does not exist yet (the linux/windows jobs may create it first)
-          gh release create "$TAG" --title "Super Odyssey PC Recomp ${{ github.event.inputs.version }}" \
-            --notes "Release ${{ github.event.inputs.version }}" 2>/dev/null || true
+          gh release create "$TAG" --title "Super Odyssey PC Recomp $VERSION" \
+            --notes "Release $VERSION" 2>/dev/null || true
           gh release upload "$TAG" build/dist/*.dmg --clobber

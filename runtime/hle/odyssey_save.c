@@ -28,6 +28,10 @@ typedef struct { uint64_t table; uint32_t n, cap; uint64_t *node, used; } Index;
 static Index g_index[4];
 static uint64_t g_uses;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+RT_ON_RESET(save_reset) {  // (a restart in place can stop a thread in guest_call below: the lock it held is made anew)
+    pthread_mutex_init(&g_lock, NULL);
+    for (int i = 0; i < 4; i++) g_index[i].table = 0, g_index[i].n = 0;
+}
 
 static int mode(void) {
     static int m = -1;

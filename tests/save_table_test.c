@@ -98,6 +98,11 @@ int main(void) {
         assert(call(odyssey_save_calc_index, game_calc_index, &a[0], "Mario") == call(NULL, game_calc_index, &b[0], "Mario"));
     }
     for (int i = 0; i < 6; i++) clear(&a[i]), clear(&b[i]);
+    pthread_mutex_lock(&g_lock);  // (a restart in the middle of a save: the next one must not wait for that thread)
+    save_reset();
+    call(odyssey_save_try_add, game_try_add, &a[0], "Mario"), call(NULL, game_try_add, &b[0], "Mario");
+    same(&a[0], &b[0]);
+    clear(&a[0]), clear(&b[0]);
     for (int i = 0; i < 4; i++) free(g_index[i].node);
     assert(calls_new);
     printf("save table: %u additions, lists and numbers as the game's\n", checks);

@@ -65,6 +65,18 @@ Sand at 60 FPS (720p), and nothing compiled at the second start (1.5.2: 300).
   (compute derivatives not enabled; unchanged since 1.5.2). The layer itself then hangs and crashes in the next kingdom,
   with and without `ODYSSEY_VK_PRESENT_WAIT=0`.
 
+### The last round before 1.6.0 (2026-12-23, midday)
+
+- **A crash at the start**, once in ~50 starts, found while testing achievements: a byte lost while the graphics driver
+  imported the heap (ENGINEERING-NOTES, Crashes). Since the fix 24 of 24 starts, most of them with every core busy, and a
+  restart in place (`ODYSSEY_REBOOT_AT=900`).
+- **Every file through the unpacker of ours** (`ODYSSEY_SZS_OWN=1`): Metro -> Sand on 1.4.1 and 1.0.0, ~2,000 files each,
+  the picture right.
+- **Achievements** with RecompLauncher's own list: a finished save unlocks 64 on both game versions, a new one none.
+- **AMD on Windows** (`ODYSSEY_GPU=1`): 60 FPS on both versions, Anti-Lag 2 switches on (its delay not measured).
+- **The packages GitHub built**: the AppImage on the Deck built its game code in 575 s and held 60 FPS for two minutes; a
+  damaged malloc (`ODYSSEY_TEST_CRASH=heap`) ends with its report after 20 s.
+
 ## How it is measured
 
 - `tools/deck_tour.sh <name> [kingdom...]`: through Steam in Gaming Mode, per kingdom the arrival, camera turns and two
@@ -349,8 +361,9 @@ Built here, state in brackets:
   backup has them) [`make test-fs-hostfs`; `d5_prof`: profile 2 starts a new game from save/profile-2, the menu row shows it].
 - **#366**, its first half: `sbs_full`, side by side with each eye at the full width [`b27_sbs`: both halves right on the
   Deck; no 3D display here].
-- **#367** `big_cache_cores` (Windows, processors with a big L3 cache on some cores only; the row shows only there) [not
-  tested beyond the compiler, the reporter offered to].
+- **#367** `big_cache_cores` (Windows, processors with a big L3 cache on some cores only; the row shows only there)
+  [Ryzen 9 9950X3D + RTX 4090, 2026-12-23, New Donk City at the start, 720p, limit 240, in turns: off 129.0 / 130.7 / 122.1 FPS,
+  on 169.7 / 167.8 / 157.8. A fourth pair is left out: something else stopped both runs for ~120 ms].
 
 **The "sead halt" of the scripted tours** (SceneHeapResource, 512 KB; known since docs/test-0.4.0.md) is the test's own: a
 warp asked for while Mario is dying. The game then takes its death path and skips the flight scene, which would have

@@ -296,8 +296,8 @@ static uint64_t next_thread_id = 0x50;
 // waiting thread, and each guest thread longjmps back to thread_main at its next safe point: rt_svc (entry and
 // exit), an HLE call (runtime/dispatch.c), or a kernel wait (which returns early while g_rt_unwind is set). The
 // frames dropped are recompiled code (its state lives in guest memory, which is wiped next) and HLE functions;
-// none of those hold a host lock across a call into the guest, so nothing stays locked. svcExitThread ends a
-// thread the same way.
+// none of those hold a host lock across a call into the guest (but odyssey_save.c's, made anew by its reset hook), so
+// nothing stays locked. svcExitThread ends a thread the same way.
 volatile int g_rt_unwind;
 static KThread *g_threads;  // every thread of this boot (g_klock)
 

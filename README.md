@@ -62,7 +62,7 @@ and NVN graphics are reimplemented on Vulkan.
 - **A settings UI drawn by the game**: **Options > PC Settings** in the game's own menus has every setting with
   the game's own layout, cursor, sounds and prompts; the **F1 / F8** menu adds tabs, presets, search (Ctrl+F), live
   picture, descriptions, recommendations and dark mode, by controller, mouse or keyboard.
-- **Extras**: built-in updates, RomFS mods, optional [SMOO-Plus](docs/smoo-plus.md) online multiplayer (1.0.0, off by
+- **Extras**: built-in updates, RomFS mods, optional [SMOO-Plus](docs/smoo-plus.md) online multiplayer (off by
   default), 5.1 surround, performance overlay, Discord activity (off), readable crash reports with matching signatures,
   Action Guide in your browser, Brazilian Portuguese translation installer and RecompLauncher support.
 
@@ -241,7 +241,7 @@ glitch press **F9** where it happens to save the frame's details into the log. A
   (Vulkan 1.3 recommended; Intel guarded writes opt-in and untested); #330/#331 AMD `dispatch_compute` crashes are
   addressed in 1.4.12 but not confirmed on those cards.
 - **Online features** needing Nintendo's servers don't work; **code mods** (exefs patches, IPS/pchtxt, online mods) can't
-  work because game code is rebuilt from the original - RomFS mods work, SMOO-Plus on 1.0.0. **1.4.1** is newer and less
+  work because game code is rebuilt from the original - RomFS mods work, SMOO-Plus too (on both versions). **1.4.1** is newer and less
   tested than 1.0.0.
 - **Linux / Steam Deck are experimental** and less tested than Windows (Vulkan 1.3 recommended, 1.2 experimental);
   **macOS** is experimental and untested by the maintainer.

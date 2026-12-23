@@ -482,7 +482,7 @@ static int scan_old_beside(void) {
     check(mods_codemod_scan(&st) && st.downloaded && st.mod && !strcmp(st.mod->name, CODEMOD_SMOO141_NAME),
           "the downloaded copy for 1.4.1 runs (%s)", st.mod ? st.mod->name : "none");
     int n = mods_files(&v), mine = 0;
-    for (int i = 0; i < n; i++) mine += strstr(v[i].host, "/mods/") != NULL;
+    for (int i = 0; i < n; i++) mine += strstr(v[i].host, "mods/Old/") != NULL;
     check(n == 16 && !mine && m && !m->applied, "with its own files only (%d, %d of the refused mod's)", n, mine);
     mods_files_free(v, n);
     return g_fail ? 1 : 0;

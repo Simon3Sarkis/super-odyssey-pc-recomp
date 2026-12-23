@@ -77,7 +77,12 @@ static void heap_try_alloc(Cpu *c) {
 }
 static bool heap_hooks(void) {
     int v = loader_main_is_v141();
-    if (!g_try_alloc) g_try_alloc = dispatch_lookup(k_heap[v].try_alloc), g_max_size = dispatch_lookup(k_heap[v].max_size);
+    extern HostFn smoo_heap_try_alloc(void);  // (smoo_heap.c: the online mod's override of the same function, kept behind this one)
+    if (!g_try_alloc) {
+        g_try_alloc = smoo_heap_try_alloc();
+        if (!g_try_alloc) g_try_alloc = dispatch_lookup(k_heap[v].try_alloc);
+        g_max_size = dispatch_lookup(k_heap[v].max_size);
+    }
     if (!g_try_alloc || !g_max_size) return false;
     hle_override(k_heap[v].try_alloc, heap_try_alloc, "memory: the heaps' sizes");
     return true;

@@ -117,6 +117,8 @@ static void heap_free(Cpu *c) {
 // "Restart game" builds the heap again: nothing remembered is there any more
 RT_ON_RESET(smoo_heap_reset) { g_n = 0; }
 
+HostFn smoo_heap_try_alloc(void) { return g_try_alloc ? try_alloc : NULL; }  // (odyssey_memory.c: installed after this one)
+
 void smoo_heap_boot(void) {
     if (g_try_alloc || !loader_module("subsdk4")) return;
     const char *leak = getenv("ODYSSEY_SMOO_LEAK");

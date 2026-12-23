@@ -2395,7 +2395,8 @@ static void online_server_rows(void) {
              "The list comes from smoo.it. %s%s%s",
              !codemod_state()->mod || codemod_state()->mod->reads_server
                  ? "The game joins the server you pick from its next start. The mod's own menu (pause menu -> the mod's "
-                   "settings) can switch while you play; what you choose there stays until you pick another server here."
+                   "settings) can switch while you play; what you choose there stays until you pick another server or save "
+                   "profile here."
                  : "This build of the mod asks for the server in the game: its keyboard is filled in with your pick. To "
                    "change it later, use the mod's own menu (pause menu -> the mod's settings).",
              cur[0] && sel == 0 ? "\n\nThe server saved now isn't in the list." : "", extra);

@@ -140,12 +140,9 @@ static void fnv(uint64_t *h, const void *p, size_t n) {
     for (size_t i = 0; i < n; i++) *h = (*h ^ ((const uint8_t *)p)[i]) * 1099511628211ull;
 }
 
-const char *code_patches_id(void) {
-    static char id[24];
-    static bool done;
-    if (done) return id;
-    done = true;
-    if (off_by_env()) return id;
+static void switched_on_id(char id[24]) {
+    id[0] = 0;
+    if (off_by_env()) return;
     uint64_t h = 1469598103934665603ull;
     int used = 0;
     static PatchFile files[MAX_FILES];
@@ -163,8 +160,21 @@ const char *code_patches_id(void) {
             used++;
         }
     }
-    if (used) snprintf(id, sizeof id, "-p%012llx", (unsigned long long)(h & 0xFFFFFFFFFFFFull));
+    if (used) snprintf(id, 24, "-p%012llx", (unsigned long long)(h & 0xFFFFFFFFFFFFull));
+}
+
+const char *code_patches_id(void) {
+    static char id[24];
+    static bool done;
+    if (!done) switched_on_id(id);
+    done = true;
     return id;
+}
+
+bool code_patches_changed(void) {
+    char now[24];
+    switched_on_id(now);
+    return strcmp(now, code_patches_id()) != 0;
 }
 
 // ---- reading the patches

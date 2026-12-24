@@ -1,5 +1,8 @@
+// The installer of the fan translations in localization.c's table (first made for pt-BR, hence its name).
 #pragma once
 #include <stdbool.h>
+
+#include "localization.h"
 
 enum { PTBR_INSTALL_IDLE, PTBR_INSTALL_DOWNLOAD, PTBR_INSTALL_VERIFY, PTBR_INSTALL_EXTRACT,
        PTBR_INSTALL_PUBLISH, PTBR_INSTALL_READY, PTBR_INSTALL_FAILED, PTBR_INSTALL_CANCELLED };
@@ -13,9 +16,9 @@ typedef struct {
 extern "C" {
 #endif
 void ptbr_install_status(PtbrInstallStatus *out);
-bool ptbr_install_start(const char *data_root);
+bool ptbr_install_start(const Localization *l, const char *data_root);
 // O mesmo fluxo com um pacote local: usado por testes sem rede, sempre com checksum fixo.
-bool ptbr_install_local(const char *data_root, const char *archive);
+bool ptbr_install_local(const Localization *l, const char *data_root, const char *archive);
 void ptbr_install_cancel(void);
 bool ptbr_install_busy(void);
 #ifdef __cplusplus

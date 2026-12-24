@@ -199,13 +199,9 @@ pages; public availability should not be described as a redistribution licence.
 From the build environment, with SDL3 installed:
 
 ```sh
-clang -O2 -D_FILE_OFFSET_BITS=64 -Iruntime tools/test_localization.c \
-  runtime/settings.c runtime/mods.c runtime/localization.c runtime/nxcrypto.c \
-  -lSDL3 -o build/test_localization
-tools/venv/Scripts/python.exe tools/test_localization.py build/test_localization.exe
+make test-localization
 ```
 
-On Linux, use `tools/venv/bin/python` and `build/test_localization` instead.
 Optional private package checks use `PTBR_TEST_ROMFS=/path/to/translation/romfs`.
 Without it, asset-dependent checks are skipped; no proprietary test fixtures
 are supplied. All checks use temporary settings/mod directories and new

@@ -648,3 +648,32 @@ Off (the default). On if far things look nearer than close ones. ||| 关闭（�
 Side by side ||| 左右并排
 Side by side, full width ||| 左右并排（全宽）
 Over / under ||| 上下排列
+Install the Arabic translation? ||| 安装阿拉伯语翻译？
+Cancelling... ||| 正在取消...
+Checking the package... ||| 正在检查安装包...
+Unpacking the translation... ||| 正在解压翻译...
+Installing... ||| 正在安装...
+Downloading the translation... ||| 正在下载翻译...
+Download the Arabic translation by Hesham (2.4 MB) from its own release page on GitHub and install it as a mod? This needs an internet connection. ||| 从 GitHub 上的翻译发布页下载 Hesham 制作的阿拉伯语翻译（2.4 MB）并作为模组安装？需要互联网连接。
+The package is checked before anything is installed. Your saves and other mods stay as they are. Restart the game afterwards to play in Arabic. ||| 安装之前会先检查安装包。你的存档和其他模组保持不变。之后重启游戏即可使用阿拉伯语。
+Not now ||| 暂不
+Install ||| 安装
+The Arabic translation is installed, and Arabic is selected. ||| 阿拉伯语翻译已安装，并已选择阿拉伯语。
+Restart to load the Arabic text. Save your progress first: unsaved progress is lost. The first start takes a little longer, as part of the game code is rebuilt for the translation. ||| 重启以加载阿拉伯语文本。请先保存进度：未保存的进度会丢失。由于要为翻译重新构建部分游戏代码，首次启动会稍慢一些。
+The installation couldn't be finished. ||| 安装未能完成。
+Translation page ||| 翻译页面
+Another translation was just installed. Restart the game first. ||| 刚刚安装了另一个翻译。请先重启游戏。
+Arabic translation ||| 阿拉伯语翻译
+Translation installed. Restart to load the Arabic text. ||| 翻译已安装。重启以加载阿拉伯语文本。
+The game's text language. Applies the next time the game starts. Choosing Arabic switches the translation's mod on, and choosing another language switches it off; part of the game code is rebuilt at that start. ||| 游戏文本的语言。下次游戏启动时生效。选择阿拉伯语会开启翻译的模组，选择其他语言会将其关闭；届时会重新构建部分游戏代码。
+Install the Arabic translation... ||| 安装阿拉伯语翻译...
+Switch the Arabic translation on ||| 开启阿拉伯语翻译
+Cancel ||| 取消
+The Arabic translation is installed. It uses the US English slot. To leave it, choose another language: that switches its mod off. ||| 阿拉伯语翻译已安装。它使用美式英语的位置。要停用它，请选择其他语言：这会关闭它的模组。
+Arabic: the translation's mod is switched off. Switch it on here or in Mods, then restart. ||| 阿拉伯语：翻译的模组已关闭。请在此处或模组中开启，然后重启。
+Arabic: some of the translation's files are missing or changed. Delete the Arabic_Hesham folder in mods, then choose Arabic again to download it. ||| 阿拉伯语：部分翻译文件缺失或被改动。请删除 mods 中的 Arabic_Hesham 文件夹，然后重新选择阿拉伯语以下载。
+Arabic: another mod that is on replaces some of the translation's files. Switch that mod off in Mods, then restart. ||| 阿拉伯语：另一个已开启的模组替换了部分翻译文件。请在模组中关闭该模组，然后重启。
+Arabic: the translation is made for game version 1.4.1, and these game files are another version. It can't be used with them. ||| 阿拉伯语：此翻译适用于游戏版本 1.4.1，而当前游戏文件是其他版本，无法配合使用。
+The Arabic translation is installed, in another version than the one this app downloads. It is used as it is. ||| 已安装阿拉伯语翻译，其版本与本应用下载的版本不同。将按原样使用。
+Arabic: the translation isn't installed. The game's text stays in English until it is. ||| 阿拉伯语：翻译尚未安装。安装之前，游戏文本保持英语。
+The Arabic translation is installed. While Online multiplayer (SMOO-Plus) runs, its code patch is left out: dialogue appears from the left as it is written, and reads correctly once a line is complete. ||| 阿拉伯语翻译已安装。联机多人游戏（SMOO-Plus）运行时不会应用它的代码补丁：对话在逐字显示时从左侧出现，整行显示完后即可正确阅读。

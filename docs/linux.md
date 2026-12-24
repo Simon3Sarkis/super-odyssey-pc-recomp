@@ -83,12 +83,12 @@ is in the launcher's data folder with the rest of the game's files (unless the g
 The menu's Updates tab (F1 > Updates) downloads the new AppImage from this project's releases and replaces the one you
 started, then restarts. It uses the system's `curl`, and the AppImage's folder must be writable (an SD card is fine).
 
-## Brazilian Portuguese fan translation
+## Fan translations
 
-The [Brazilian Portuguese installer](PT-BR.md) also uses the system's `curl`.
-AppImages include `bsdtar` for the authors' RAR package. For a source build,
+The [Brazilian Portuguese](PT-BR.md) and [Arabic](ARABIC.md) installers also use the system's `curl`.
+AppImages include `bsdtar` for the authors' packages. For a source build,
 install your distribution's `libarchive-tools` package instead. GNU tar cannot
-extract this package. No translation assets ship in the AppImage.
+extract them. No translation assets ship in the AppImage.
 
 ## Reporting a problem
 

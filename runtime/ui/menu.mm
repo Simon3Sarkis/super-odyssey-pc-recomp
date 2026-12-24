@@ -2684,8 +2684,9 @@ static void tab_mods(float scale) {
     opt_end();
 }
 
-static void ptbr_request(void);
-static bool g_ptbr_saved;
+static void ptbr_request(const Localization *l);
+static void ptbr_request_from(const Localization *was, const Localization *l);
+static int g_ptbr_saved;  // the language whose translation was installed since the start (LANG_*; 0: none)
 
 // The Action Guide alone, from a game file (#157; runtime/ui/setup.mm setup_manual_add): a file dialog for the game
 // file, then one for the keys when none are near it. SDL's dialogs are started on the main thread (macOS wants that);
@@ -2765,22 +2766,39 @@ static void tab_system(float scale) {
         const char *names[N_LANGUAGES];
         for (int i = 1; i < N_LANGUAGES; i++) vals[i - 1] = i, names[i - 1] = g_language_names[i];
         int previous_lang = g_settings.language;
+        // (a translation with a patch goes with this choice: localization_choose)
+        int ar = localization_status(localization_get(LOC_AR));
+        bool ar_here = g_ptbr_saved == LANG_AR || (ar != LOC_MISSING && ar != LOC_GAME);
         opt_next_dropdown();
         if (opt_choice_resolved("Language", &g_settings.language, LANG_AUTO, vals, names, N_LANGUAGES - 1,
                                 language_resolved(),
-                                "The game's text language. Until you pick one it follows your system's language. "
-                                "Applies the next time the game starts.")) {
-            if (g_settings.language == LANG_PT_BR && localization_ptbr_status() != PTBR_READY && !g_ptbr_saved) {
+                                ar_here ? "The game's text language. Applies the next time the game starts. Choosing Arabic "
+                                          "switches the translation's mod on, and choosing another language switches it off; "
+                                          "part of the game code is rebuilt at that start."
+                                        : "The game's text language. Until you pick one it follows your system's language. "
+                                          "Applies the next time the game starts.")) {
+            const Localization *l = localization_for(g_settings.language);
+            bool left = localization_choose(previous_lang, g_settings.language);
+            if (l && !localization_usable(l) && g_ptbr_saved != l->language) {
                 g_settings.language = previous_lang;
-                ptbr_request();
+                ptbr_request_from(left ? localization_for(previous_lang) : NULL, l);
             } else settings_save();
         }
     }
-    if (g_settings.language == LANG_PT_BR && localization_ptbr_status() != PTBR_READY && !g_ptbr_saved) {
-        if (opt_button("Instalar tradu\xc3\xa7\xc3\xa3o brasileira...", localization_ptbr_message())) ptbr_request();
-    } else if (g_settings.language == LANG_PT_BR && g_ptbr_saved) {
-        opt_disable_next();
-        opt_action("Brazilian translation", "Installed", "Translation installed. Restart to load Portuguese text.");
+    if (const Localization *l = localization_for(g_settings.language)) {
+        bool ar = l->language == LANG_AR;
+        if (g_ptbr_saved == l->language) {
+            opt_disable_next();
+            opt_action(ar ? "Arabic translation" : "Brazilian translation", "Installed",
+                       ar ? "Translation installed. Restart to load the Arabic text."
+                          : "Translation installed. Restart to load Portuguese text.");
+        } else if (!localization_usable(l)) {
+            if (opt_button(!ar ? "Instalar tradu\xc3\xa7\xc3\xa3o brasileira..."
+                           : localization_status(l) == LOC_DISABLED ? "Switch the Arabic translation on"
+                                                                    : "Install the Arabic translation...",
+                           localization_message(l)))
+                ptbr_request(l);
+        }
     }
     {   // Menu's own UI language
         static int vals[MENU_LANG_COUNT];
@@ -2992,36 +3010,89 @@ static int g_ptbr_dialog;
 static int g_ptbr_focus;
 static bool g_ptbr_asked, g_ptbr_cancel;
 static char g_ptbr_error[256];
+static const Localization *g_loc;  // the translation the dialog is about
+
+// The dialog's words for each translation: Portuguese for the Brazilian one; for the Arabic one this menu's own language
+// (tr), as its text drawing can't show Arabic
+static const struct {
+    const char *title, *cancelling, *verifying, *extracting, *publishing, *downloading, *cancel, *confirm, *confirm_more,
+               *not_now, *install, *ready, *ready_more, *later, *restart, *failed, *close, *page;
+} k_loc_words[LOCALIZATIONS] = {
+    {   // LOC_PTBR
+        "Instalar tradu\xc3\xa7\xc3\xa3o brasileira?", "Cancelando...", "Verificando o pacote...",
+        "Extraindo a tradu\xc3\xa7\xc3\xa3o...", "Instalando...", "Baixando do link oficial...", "Cancelar",
+        "Baixar e instalar a tradu\xc3\xa7\xc3\xa3o v1.1 da JumpManClub Brasil pelo link oficial do Google Drive? Requer internet.",
+        "O pacote ser\xc3\xa1 verificado antes da instala\xc3\xa7\xc3\xa3o. Saves e outros mods ser\xc3\xa3o preservados. Depois, reinicie o jogo para usar Portugu\xc3\xaas (Brasil).",
+        "Agora n\xc3\xa3o", "Instalar tradu\xc3\xa7\xc3\xa3o",
+        "Tradu\xc3\xa7\xc3\xa3o instalada e Portugu\xc3\xaas (Brasil) selecionado.",
+        "Reinicie para carregar os textos em portugu\xc3\xaas. Salve seu progresso antes de reiniciar; o progresso n\xc3\xa3o salvo ser\xc3\xa1 perdido.",
+        "Mais tarde", "Reiniciar agora", "N\xc3\xa3o foi poss\xc3\xadvel concluir a instala\xc3\xa7\xc3\xa3o.", "Fechar",
+        "P\xc3\xa1gina da tradu\xc3\xa7\xc3\xa3o"},
+    {   // LOC_AR
+        "Install the Arabic translation?", "Cancelling...", "Checking the package...", "Unpacking the translation...",
+        "Installing...", "Downloading the translation...", "Cancel",
+        "Download the Arabic translation by Hesham (2.4 MB) from its own release page on GitHub and install it as a mod? "
+        "This needs an internet connection.",
+        "The package is checked before anything is installed. Your saves and other mods stay as they are. Restart the game "
+        "afterwards to play in Arabic.",
+        "Not now", "Install",
+        "The Arabic translation is installed, and Arabic is selected.",
+        "Restart to load the Arabic text. Save your progress first: unsaved progress is lost. The first start takes a little "
+        "longer, as part of the game code is rebuilt for the translation.",
+        "Later", "Restart now", "The installation couldn't be finished.", "Close", "Translation page"},
+};
 
 static bool ptbr_save_preference(bool installed) {
-    g_settings.language = LANG_PT_BR;
-    if (installed) settings_set_mod_off("JumpManClub Brasil/romfs", false);
+    char mod[80];
+    snprintf(mod, sizeof mod, "%s/romfs", g_loc->folder);
+    const Localization *was = localization_for(g_settings.language);
+    if (was != g_loc) localization_switch(was, false);
+    g_settings.language = g_loc->language;
+    if (installed) settings_set_mod_off(mod, false), localization_installed(g_loc);
     settings_save();
     FILE *f = fopen(settings_current_file(), "rb");
     bool found = false, disabled = false;
     char line[700], key[64], value[600];
     while (f && fgets(line, sizeof line, f)) {
         if (sscanf(line, " %63[^= ] = %599[^\r\n]", key, value) != 2) continue;
-        if (!strcmp(key, "language") && !strcmp(value, "pt-BR")) found = true;
-        if (!strcmp(key, "mod_off") && !strcmp(value, "JumpManClub Brasil/romfs")) disabled = true;
+        if (!strcmp(key, "language") && !strcmp(value, g_language_codes[g_loc->language])) found = true;
+        if (!strcmp(key, "mod_off") && !strcmp(value, mod)) disabled = true;
     }
     if (f) { found = found && !ferror(f); fclose(f); }
     return found && (!installed || !disabled);
 }
 
-static void ptbr_request(void) {
+static void ptbr_request(const Localization *l) {
     if (feed_on()) menu_request_open_cat(CAT_SYSTEM);  // (its question: over the game, on the menu's System page)
     g_ptbr_focus = PTBR_DIALOG_NONE;
     g_ptbr_asked = true;
-    g_ptbr_saved = g_ptbr_cancel = false;
-    int available = localization_ptbr_status();
-    if (available == PTBR_DISABLED) {
+    g_ptbr_cancel = false;
+    g_loc = l;
+    if (g_ptbr_saved && g_ptbr_saved != l->language) {  // (not in the mods list before a restart, and both would be on)
+        snprintf(g_ptbr_error, sizeof g_ptbr_error, "%s", tr("Another translation was just installed. Restart the game first."));
+        g_ptbr_dialog = PTBR_DIALOG_ERROR;
+        return;
+    }
+    g_ptbr_saved = 0;
+    int which = (int)(l - localization_get(0));
+    int available = localization_status(l);
+    if (l->own_patch && available == LOC_DISABLED) {
+        if (localization_switch(l, true)) {
+            g_ptbr_dialog = ptbr_save_preference(false) ? PTBR_DIALOG_READY : PTBR_DIALOG_ERROR;
+            snprintf(g_ptbr_error, sizeof g_ptbr_error, "Couldn't save the language preference. Check the settings file permissions.");
+        } else {  // (all of it is there, so it is another mod's files that keep it from being used)
+            snprintf(g_ptbr_error, sizeof g_ptbr_error, "%s", tr(l->messages[LOC_CONFLICT]));
+            g_ptbr_dialog = PTBR_DIALOG_ERROR;
+        }
+        return;
+    }
+    if (available == LOC_DISABLED) {
         for (int i = 0; i < mods_count(); i++) {
             const ModInfo *m = mods_get(i);
-            if (m->ptbr_matches == PTBR_ALL && !m->code) {
+            if (m->loc_matches[which] == (unsigned)((1ull << l->nfiles) - 1) && !m->code) {
                 bool was_on = m->on;
                 mods_set_on(i, true);
-                if (localization_ptbr_status() == PTBR_READY) {
+                if (localization_status(l) == LOC_READY) {
                     bool saved = ptbr_save_preference(false);
                     g_ptbr_dialog = saved ? PTBR_DIALOG_READY : PTBR_DIALOG_ERROR;
                     snprintf(g_ptbr_error, sizeof g_ptbr_error, "Couldn't save the language preference. Check the settings file permissions.");
@@ -3031,13 +3102,14 @@ static void ptbr_request(void) {
             }
         }
     }
-    if (available == PTBR_CONFLICT || available == PTBR_CODE || available == PTBR_DISABLED) {
-        snprintf(g_ptbr_error, sizeof g_ptbr_error, "%s", localization_ptbr_message());
+    if (available == LOC_CONFLICT || available == LOC_CODE || available == LOC_DISABLED || available == LOC_GAME ||
+        (available == LOC_INCOMPLETE && l->own_patch)) {
+        snprintf(g_ptbr_error, sizeof g_ptbr_error, "%s", tr(localization_message(l)));
         g_ptbr_dialog = PTBR_DIALOG_ERROR;
     } else {
         for (int i = 0; i < mods_count(); i++) {
             const ModInfo *m = mods_get(i);
-            if (m->on && m->ptbr_paths) {
+            if (m->on && m->loc_paths[which]) {
                 snprintf(g_ptbr_error, sizeof g_ptbr_error, "An enabled mod already replaces US English text or fonts. Check Mods before installing; other mods were left enabled.");
                 g_ptbr_dialog = PTBR_DIALOG_ERROR;
                 return;
@@ -3045,6 +3117,13 @@ static void ptbr_request(void) {
         }
         g_ptbr_dialog = PTBR_DIALOG_CONFIRM;
     }
+}
+
+// The same from the language list, `was` being the translation left for it and switched off by that (or NULL): on again
+// while the question is open, as its language still is the chosen one (ptbr_save_preference switches it off)
+static void ptbr_request_from(const Localization *was, const Localization *l) {
+    ptbr_request(l);
+    if (g_ptbr_dialog != PTBR_DIALOG_READY) localization_switch(was, true);
 }
 
 static void ptbr_focus_first(void) {
@@ -3056,7 +3135,9 @@ static void ptbr_focus_first(void) {
 
 static void ptbr_dialog(float scale) {
     if (!g_ptbr_dialog) return;
-    const char *title = "Instalar tradu\xc3\xa7\xc3\xa3o brasileira?###ptbr-install";
+    const auto &w = k_loc_words[g_loc - localization_get(0)];
+    char title[200];
+    snprintf(title, sizeof title, "%s###ptbr-install", tr(w.title));
     if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(fminf(ImGui::GetIO().DisplaySize.x * 0.9f, 1000 * scale), 0), ImGuiCond_Always);
@@ -3065,7 +3146,7 @@ static void ptbr_dialog(float scale) {
         PtbrInstallStatus st;
         ptbr_install_status(&st);
         if (!ptbr_install_busy() && st.state == PTBR_INSTALL_READY) {
-            g_ptbr_saved = ptbr_save_preference(true);
+            g_ptbr_saved = ptbr_save_preference(true) ? g_loc->language : 0;
             g_ptbr_dialog = g_ptbr_saved ? PTBR_DIALOG_READY : PTBR_DIALOG_ERROR;
             if (!g_ptbr_saved) snprintf(g_ptbr_error, sizeof g_ptbr_error, "The mod was installed, but the language couldn't be saved. Check settings file permissions.");
         } else if (!ptbr_install_busy() && st.state == PTBR_INSTALL_FAILED) {
@@ -3075,58 +3156,58 @@ static void ptbr_dialog(float scale) {
             g_ptbr_dialog = PTBR_DIALOG_NONE;
             ImGui::CloseCurrentPopup();
         } else {
-            const char *phase = st.state == PTBR_INSTALL_VERIFY ? "Verificando o pacote..." :
-                                st.state == PTBR_INSTALL_EXTRACT ? "Extraindo a tradu\xc3\xa7\xc3\xa3o..." :
-                                st.state == PTBR_INSTALL_PUBLISH ? "Instalando..." : "Baixando do link oficial...";
-            ImGui::TextWrapped("%s", g_ptbr_cancel ? "Cancelando..." : phase);
+            const char *phase = st.state == PTBR_INSTALL_VERIFY ? w.verifying :
+                                st.state == PTBR_INSTALL_EXTRACT ? w.extracting :
+                                st.state == PTBR_INSTALL_PUBLISH ? w.publishing : w.downloading;
+            ImGui::TextWrapped("%s", tr(g_ptbr_cancel ? w.cancelling : phase));
             ImGui::ProgressBar(st.progress, ImVec2(-1, 0));
             ImGui::BeginDisabled(g_ptbr_cancel);
             ptbr_focus_first();
-            if (ImGui::Button("Cancelar")) { ptbr_install_cancel(); g_ptbr_cancel = true; }
+            if (ImGui::Button(tr(w.cancel))) { ptbr_install_cancel(); g_ptbr_cancel = true; }
             ImGui::EndDisabled();
         }
     }
     if (g_ptbr_dialog == PTBR_DIALOG_CONFIRM) {
-        ImGui::TextWrapped("Baixar e instalar a tradu\xc3\xa7\xc3\xa3o v1.1 da JumpManClub Brasil pelo link oficial do Google Drive? Requer internet.");
+        ImGui::TextWrapped("%s", tr(w.confirm));
         ImGui::Spacing();
-        ImGui::TextWrapped("O pacote ser\xc3\xa1 verificado antes da instala\xc3\xa7\xc3\xa3o. Saves e outros mods ser\xc3\xa3o preservados. Depois, reinicie o jogo para usar Portugu\xc3\xaas (Brasil).");
+        ImGui::TextWrapped("%s", tr(w.confirm_more));
         ImGui::Spacing();
         ptbr_focus_first();
-        if (ImGui::Button("Agora n\xc3\xa3o") || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
+        if (ImGui::Button(tr(w.not_now)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
             g_ptbr_dialog = PTBR_DIALOG_NONE;
             ImGui::CloseCurrentPopup();
         }
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
-        if (ImGui::Button("Instalar tradu\xc3\xa7\xc3\xa3o")) {
+        if (ImGui::Button(tr(w.install))) {
             g_ptbr_cancel = false;
-            ptbr_install_start(rt_data_root());
+            ptbr_install_start(g_loc, rt_data_root());
             g_ptbr_dialog = PTBR_DIALOG_RUN;
         }
     } else if (g_ptbr_dialog == PTBR_DIALOG_READY) {
-        ImGui::TextWrapped("Tradu\xc3\xa7\xc3\xa3o instalada e Portugu\xc3\xaas (Brasil) selecionado.");
+        ImGui::TextWrapped("%s", tr(w.ready));
         ImGui::Spacing();
-        ImGui::TextWrapped("Reinicie para carregar os textos em portugu\xc3\xaas. Salve seu progresso antes de reiniciar; o progresso n\xc3\xa3o salvo ser\xc3\xa1 perdido.");
+        ImGui::TextWrapped("%s", tr(w.ready_more));
         ptbr_focus_first();
-        if (ImGui::Button("Mais tarde") || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
+        if (ImGui::Button(tr(w.later)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
             g_ptbr_dialog = PTBR_DIALOG_NONE; ImGui::CloseCurrentPopup();
         }
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
-        if (ImGui::Button("Reiniciar agora")) {
+        if (ImGui::Button(tr(w.restart))) {
             updater_restart();
             snprintf(g_ptbr_error, sizeof g_ptbr_error, "The translation is installed and selected, but restarting failed. Close and open the game manually.");
             g_ptbr_dialog = PTBR_DIALOG_ERROR;
         }
     } else if (g_ptbr_dialog == PTBR_DIALOG_ERROR) {
-        ImGui::TextWrapped("N\xc3\xa3o foi poss\xc3\xadvel concluir a instala\xc3\xa7\xc3\xa3o.");
+        ImGui::TextWrapped("%s", tr(w.failed));
         ImGui::Spacing();
         ImGui::TextWrapped("%s", g_ptbr_error);
         ptbr_focus_first();
-        if (ImGui::Button("Fechar")) { g_ptbr_dialog = PTBR_DIALOG_NONE; ImGui::CloseCurrentPopup(); }
+        if (ImGui::Button(tr(w.close))) { g_ptbr_dialog = PTBR_DIALOG_NONE; ImGui::CloseCurrentPopup(); }
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
-        if (ImGui::Button("P\xc3\xa1gina da tradu\xc3\xa7\xc3\xa3o")) SDL_OpenURL("https://www.jumpmanclubbrasil.com.br/post/mario-odyssey");
+        if (ImGui::Button(tr(w.page))) SDL_OpenURL(g_loc->page);
     }
     ImGui::EndPopup();
 }

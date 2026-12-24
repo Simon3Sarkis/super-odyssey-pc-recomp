@@ -415,11 +415,11 @@ int settings_pending_restarts(char *summary, size_t cap) {
 // regionJP/JPja, regionKR/KRkr, regionTW/TWch, regionCN/CNch), and the game picks one from the system language it
 // reads back (runtime/services/am.c), exactly as it does on the console. Codes as the Switch reports them.
 const char *const g_language_codes[N_LANGUAGES] = {"auto", "ja", "en-US", "es", "fr", "de", "it", "nl", "ru", "ko",
-                                                   "zh-CN", "zh-TW", "pt-BR", "es-419"};
+                                                   "zh-CN", "zh-TW", "pt-BR", "es-419", "ar"};
 const char *const g_language_names[N_LANGUAGES] = {"Auto", "Japanese", "English", "Spanish", "French", "German",
                                                    "Italian", "Dutch", "Russian", "Korean", "Chinese (Simplified)",
                                                    "Chinese (Traditional)", "Portugu\xc3\xaas (Brasil)",
-                                                   "Spanish (Latin America)"};
+                                                   "Spanish (Latin America)", "Arabic"};
 
 // LANG_AUTO: the host's own language (LANG=es_ES.UTF-8 -> es, es-MX -> es-419), en-US when it is none of the game's.
 static const char *host_language(void) {
@@ -460,12 +460,12 @@ static const char *host_language(void) {
 const char *settings_language(void) {
     int i = g_settings.language;
     // A traducao substitui USen; o jogo nao possui um idioma pt-BR nativo.
-    if (i == LANG_PT_BR) return "en-US";
+    if (i == LANG_PT_BR || i == LANG_AR) return "en-US";  // (o arabe tambem: localization.c)
     return i > LANG_AUTO && i < N_LANGUAGES ? g_language_codes[i] : host_language();
 }
 
 const char *settings_language_name(void) {
-    if (g_settings.language == LANG_PT_BR) return g_language_names[LANG_PT_BR];
+    if (g_settings.language == LANG_PT_BR || g_settings.language == LANG_AR) return g_language_names[g_settings.language];
     const char *c = settings_language();
     for (int i = 0; i < N_LANGUAGES; i++)
         if (!strcmp(c, g_language_codes[i])) return g_language_names[i];
@@ -795,7 +795,7 @@ void settings_load(void) {
         {
             g_settings.menu_language = MENU_LANG_AUTO;
             const char *code = !strcmp(val, "en") ? "en-US" : val;  // (the earlier values: "en", "ko")
-            for (int i = 1; i < N_LANGUAGES; i++)
+            for (int i = 1; i < MENU_LANG_COUNT; i++)
                 if (!strcmp(code, g_language_codes[i])) g_settings.menu_language = i;
         }
         else bind_settings_load(key, val);  // bind_pad_* / bind_key_*: runtime/hle/bindings.c (others: ignored)

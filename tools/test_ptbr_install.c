@@ -8,23 +8,28 @@
 #include <unistd.h>
 #endif
 #include "ptbr_install.h"
+#include "settings.h"
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
     int count;
     wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &count);
-    char args[4][1600];
-    char *utf8[4];
-    if (!wide || count != 4) return 2;
-    for (int i = 0; i < 4; i++) {
+    char args[5][1600];
+    char *utf8[5];
+    if (!wide || count != 5) return 2;
+    for (int i = 0; i < 5; i++) {
         if (!WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, args[i], sizeof args[i], NULL, NULL)) return 2;
         utf8[i] = args[i];
     }
     LocalFree(wide);
     argv = utf8;
 #endif
-    if (argc != 4) return 2;
-    bool started = !strcmp(argv[1], "download") ? ptbr_install_start(argv[2]) : ptbr_install_local(argv[2], argv[3]);
+    if (argc != 5) return 2;  // mode, data root, package, language
+    const Localization *l = NULL;
+    for (int i = 0; i < LOCALIZATIONS; i++)
+        if (!strcmp(argv[4], g_language_codes[localization_get(i)->language])) l = localization_get(i);
+    if (!l) return 2;
+    bool started = !strcmp(argv[1], "download") ? ptbr_install_start(l, argv[2]) : ptbr_install_local(l, argv[2], argv[3]);
     if (!strcmp(argv[1], "cancel")) ptbr_install_cancel();
     for (int i = 0; i < 4500 && ptbr_install_busy(); i++) {
 #ifdef _WIN32

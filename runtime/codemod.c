@@ -62,7 +62,7 @@ bool codemod_runs_on(const CodeMod *cm, int os) {
 }
 
 // main's build id (the NSO's bytes 0x40..0x47, big endian: mods.c game_matches's).
-static bool main_build_id(const char *root, uint64_t *id) {
+bool codemod_main_build_id(const char *root, uint64_t *id) {
     char path[1100];
     snprintf(path, sizeof path, "%s/extracted/exefs/main", root);
     FILE *f = fopen(path, "rb");
@@ -85,7 +85,7 @@ const CodeModPin *codemod_smoo_pin(const char *data_root) {
          CODEMOD_SMOO141_ZIP_SHA256, CODEMOD_SMOO141_SUBSDK4_SHA256, CODEMOD_SMOO141_FOLDER},
     };
     uint64_t id;
-    if (data_root && main_build_id(data_root, &id))
+    if (data_root && codemod_main_build_id(data_root, &id))
         for (size_t i = 0; i < sizeof pins / sizeof pins[0]; i++)
             if (pins[i].game_buildid == id) return &pins[i];
     return &pins[0];
@@ -244,7 +244,7 @@ bool codemod_peek(void) {
     for (int i = 0; i < n; i++) {
         if (!online_on(roots[i])) continue;  // (Online multiplayer (SMOO-Plus) off: no code mod runs, no aliases)
         uint64_t game_id;
-        if (!main_build_id(roots[i], &game_id)) continue;
+        if (!codemod_main_build_id(roots[i], &game_id)) continue;
         char mods[1100];
         snprintf(mods, sizeof mods, "%s/mods", roots[i]);
         if (path_is_dir(mods) && mods_have_subsdk4(mods, "", 0, roots[i], game_id, NULL)) return true;

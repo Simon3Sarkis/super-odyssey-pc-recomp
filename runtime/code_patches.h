@@ -13,6 +13,8 @@ extern "C" {
 
 // The switched-on code mods' patch files, hashed ("" when none): the end of gamelib_id
 const char *code_patches_id(void);
+// Others are switched on now than when code_patches_id was asked first: the game code was built for those
+bool code_patches_changed(void);
 // The main to build from and load: main_path ("<game>/exefs/main") itself with no patches for this game, else the
 // patched copy beside it (made when missing or out of date). NULL: the patched copy couldn't be made (logged).
 const char *code_patches_main(const char *main_path);

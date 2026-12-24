@@ -47,6 +47,7 @@ extern "C" void menu_sync_configure_window(void *win);
 #ifndef __APPLE__
 #endif
 extern "C" {
+#include "../code_patches.h"
 #include "../codemod.h"
 #include "../diagnostics.h"
 #include "../gamebuild.h"
@@ -1504,7 +1505,8 @@ bool config_run(void) {
             cfg_start_snap.low_gpu_memory != g_settings.low_gpu_memory ||
             cfg_start_snap.record_thread != g_settings.record_thread ||
             cfg_start_snap.menu_language != g_settings.menu_language ||
-            cfg_start_snap.switch2 != g_settings.switch2;
+            cfg_start_snap.switch2 != g_settings.switch2 ||
+            code_patches_changed();  // (a mod's patch switched here: the game code was built before this page)
         if (init_changed && !shot) {
             LOG("[config] start-up setting changed on Start Screen — restarting straight into the game\n");
             g_prepared_here = true;

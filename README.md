@@ -223,6 +223,9 @@ archive the game hasn't becomes a new one), so the mod stays small and the rest 
 **Controls > System language > Português (Brasil)** and uses the game's US English slot; see [docs/PT-BR.md](docs/PT-BR.md)
 for installation, limits and credits. Nothing is bundled and nothing downloads without confirmation.
 
+**Arabic fan translation:** Arabic_Hesham, for game version 1.4.1, is selected with **System > Language > Arabic** in the
+same way; see [docs/ARABIC.md](docs/ARABIC.md).
+
 ## Report a problem
 
 Open an [issue](../../issues) with what happened and where (a screenshot or short clip helps), your game version (1.0.0

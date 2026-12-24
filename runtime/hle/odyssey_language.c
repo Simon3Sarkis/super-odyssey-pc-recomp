@@ -62,8 +62,8 @@ void hle__ZN14GameDataHolder44readFromSaveDataBufferCommonFileOnlyLanguageEv(Cpu
     }
     const char *code = g_settings.language > LANG_AUTO && g_settings.language < N_LANGUAGES
                        ? game_code(settings_language()) : NULL;
-    if (g_settings.language == LANG_PT_BR)
-        LOG("[language] %s\n", localization_ptbr_message());
+    const Localization *l = localization_for(g_settings.language);
+    if (l) LOG("[language] %s\n", localization_message(l));
     if (code && !strcmp(code, "KRko") && !loader_main_is_v141()) {
         // (see odyssey_system_language)
         LOG("[language] this game version has no Korean: the save's language kept\n");

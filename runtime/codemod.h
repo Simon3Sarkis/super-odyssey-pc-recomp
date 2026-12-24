@@ -43,6 +43,7 @@ const CodeModPin *codemod_smoo_pin(const char *data_root);
 // The game version a mod needs: main's build id, first 8 bytes.
 #define CODEMOD_GAME_100_MAIN_BUILDID 0x3ca12dfaaf9c82daull
 #define CODEMOD_GAME_141_MAIN_BUILDID 0xb424be150a8e7d78ull
+bool codemod_main_build_id(const char *data_root, uint64_t *id);  // of the game files there; false: none, or not readable
 typedef struct {
     const char *name;      // for the menu and the log
     uint8_t sha256[32];    // of the whole NSO file (the release's subsdk4)

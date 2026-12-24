@@ -90,13 +90,17 @@ uint64_t loader_nso_size(const char *path) {  // (loader.c's: its data's end, it
     return ((uint64_t)data_mem + data_size + bss + 0x3FFF) & ~0x3FFFull;
 }
 
-// ---- runtime/localization.h's Portuguese files (a mod's, for the menu: none here)
-int localization_ptbr_file(const char *rel) {
-    (void)rel;
+// ---- runtime/localization.h's translations (a mod's files, for the menu: none here)
+const Localization *localization_get(int which) {
+    (void)which;
+    return NULL;
+}
+int localization_file(const Localization *l, const char *rel) {
+    (void)l, (void)rel;
     return -1;
 }
-bool localization_ptbr_matches(int file, const char *host) {
-    (void)file, (void)host;
+bool localization_matches(const Localization *l, int file, const char *host) {
+    (void)l, (void)file, (void)host;
     return false;
 }
 

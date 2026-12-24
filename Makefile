@@ -393,6 +393,18 @@ $(PTBR_TEST): $(filter-out $(B)/rt/main.o,$(RT_OBJ)) $(BACKEND_OBJ) $(UI_OBJ) $(
 test-ptbr-installer: $(PTBR_TEST)
 	$(PY) tools/test_ptbr_install.py $(PTBR_TEST)
 
+# The translations' detection (runtime/localization.c) with the real settings and mods/ scan, in temporary folders
+$(B)/loc-test.o: tools/test_localization.c $(RT_HDRS)
+	$(CC) $(RTFLAGS) -c $< -o $@
+
+LOC_TEST := $(B)/test_localization$(if $(filter windows,$(PLATFORM)),.exe)
+$(LOC_TEST): $(filter-out $(B)/rt/main.o,$(RT_OBJ)) $(BACKEND_OBJ) $(UI_OBJ) $(IMGUI_OBJ) $(B)/ptbr-test-main.o $(B)/loc-test.o
+	$(CXX) -o $@ $^ $(filter-out -Wl$(comma)--out-implib% -Wl$(comma)--subsystem%,$(LDFLAGS))
+
+.PHONY: test-localization
+test-localization: $(LOC_TEST)
+	$(PY) tools/test_localization.py $(LOC_TEST)
+
 # The BSD (bsd:u / bsd:s) and sfdnsres services on host sockets: tests/bsd_test.c drives the handlers directly against
 # an in-process TCP and UDP echo server (the kernel is linked for g_rt_unwind, no guest threads). No game files needed.
 BSD_TEST_SRC := tests/bsd_test.c tests/bsd_test_stubs.c runtime/services/bsd.c runtime/services/sfdnsres.c runtime/kernel.c

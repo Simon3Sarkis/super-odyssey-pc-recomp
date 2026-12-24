@@ -869,3 +869,30 @@ Off (the default). On if far things look nearer than close ones. ||| Desligado (
 Side by side ||| Lado a lado
 Side by side, full width ||| Lado a lado, largura total
 Over / under ||| Acima / abaixo
+Install the Arabic translation? ||| Instalar a tradução árabe?
+Cancelling... ||| Cancelando...
+Checking the package... ||| Verificando o pacote...
+Unpacking the translation... ||| Extraindo a tradução...
+Installing... ||| Instalando...
+Downloading the translation... ||| Baixando a tradução...
+Download the Arabic translation by Hesham (2.4 MB) from its own release page on GitHub and install it as a mod? This needs an internet connection. ||| Baixar a tradução árabe de Hesham (2,4 MB) da página dela no GitHub e instalá-la como mod? Requer conexão com a internet.
+The package is checked before anything is installed. Your saves and other mods stay as they are. Restart the game afterwards to play in Arabic. ||| O pacote é verificado antes de qualquer instalação. Seus saves e outros mods ficam como estão. Depois, reinicie o jogo para jogar em árabe.
+Not now ||| Agora não
+The Arabic translation is installed, and Arabic is selected. ||| A tradução árabe está instalada e o árabe está selecionado.
+Restart to load the Arabic text. Save your progress first: unsaved progress is lost. The first start takes a little longer, as part of the game code is rebuilt for the translation. ||| Reinicie para carregar o texto em árabe. Salve seu progresso antes: o que não foi salvo será perdido. O primeiro início demora um pouco mais, pois parte do código do jogo é recompilada para a tradução.
+The installation couldn't be finished. ||| Não foi possível concluir a instalação.
+Translation page ||| Página da tradução
+Another translation was just installed. Restart the game first. ||| Outra tradução acabou de ser instalada. Reinicie o jogo primeiro.
+Arabic translation ||| Tradução árabe
+Translation installed. Restart to load the Arabic text. ||| Tradução instalada. Reinicie para carregar o texto em árabe.
+The game's text language. Applies the next time the game starts. Choosing Arabic switches the translation's mod on, and choosing another language switches it off; part of the game code is rebuilt at that start. ||| Idioma dos textos do jogo. Aplica-se na próxima inicialização do jogo. Escolher árabe ativa o mod da tradução, e escolher outro idioma o desativa; parte do código do jogo é recompilada nessa inicialização.
+Install the Arabic translation... ||| Instalar a tradução árabe...
+Switch the Arabic translation on ||| Ativar a tradução árabe
+The Arabic translation is installed. It uses the US English slot. To leave it, choose another language: that switches its mod off. ||| A tradução árabe está instalada. Ela usa o espaço do inglês (EUA). Para deixá-la, escolha outro idioma: isso desativa o mod dela.
+Arabic: the translation's mod is switched off. Switch it on here or in Mods, then restart. ||| Árabe: o mod da tradução está desativado. Ative-o aqui ou em Mods e reinicie.
+Arabic: some of the translation's files are missing or changed. Delete the Arabic_Hesham folder in mods, then choose Arabic again to download it. ||| Árabe: alguns arquivos da tradução estão faltando ou foram alterados. Apague a pasta Arabic_Hesham em mods e escolha árabe de novo para baixá-la.
+Arabic: another mod that is on replaces some of the translation's files. Switch that mod off in Mods, then restart. ||| Árabe: outro mod ativo substitui alguns arquivos da tradução. Desative esse mod em Mods e reinicie.
+Arabic: the translation is made for game version 1.4.1, and these game files are another version. It can't be used with them. ||| Árabe: a tradução é feita para a versão 1.4.1 do jogo, e estes arquivos são de outra versão. Não pode ser usada com eles.
+The Arabic translation is installed, in another version than the one this app downloads. It is used as it is. ||| A tradução árabe está instalada, em uma versão diferente da que este aplicativo baixa. Ela é usada como está.
+Arabic: the translation isn't installed. The game's text stays in English until it is. ||| Árabe: a tradução não está instalada. O texto do jogo fica em inglês até que ela seja instalada.
+The Arabic translation is installed. While Online multiplayer (SMOO-Plus) runs, its code patch is left out: dialogue appears from the left as it is written, and reads correctly once a line is complete. ||| A tradução árabe está instalada. Enquanto o multijogador online (SMOO-Plus) está ativo, o patch de código dela não é aplicado: o diálogo aparece a partir da esquerda enquanto é escrito e fica correto quando a linha termina.

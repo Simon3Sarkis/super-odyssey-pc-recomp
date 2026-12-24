@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 #include "codemod.h"
+#include "localization.h"  // LOCALIZATIONS
 
 enum { MOD_CODE_NONE, MOD_CODE_ACTIVE, MOD_CODE_NEEDS_GAME, MOD_CODE_NEEDS_OS, MOD_CODE_NEEDS_ONLINE, MOD_CODE_UNKNOWN,
        MOD_CODE_OTHER };
@@ -39,6 +40,7 @@ typedef struct {
     char root[1024]; // the folder it is in: "mods", or the downloaded copy's (mods_download_root)
     bool managed;    // the app's own downloaded copy (Settings > Online), not a folder the player put in mods/
     bool on;         // not switched off in the menu
+    bool start_on;   // as `on` was when the mods were scanned
     bool romfs;      // has game files (no: only code patches)
     bool code;       // has code (exefs/): a module, or patches that can't be used (code_state)
     bool applied;    // served at this start (its counts below are this start's)
@@ -51,7 +53,8 @@ typedef struct {
     // of them: replacing a game file / new / also in a mod before it in the list (that one's is used) / in a folder
     // the game doesn't have (left out)
     int replaced, added, shadowed, skipped;
-    unsigned ptbr_paths, ptbr_matches;  // Caminhos conhecidos e hashes reconhecidos, um bit por arquivo.
+    // the fan translations' files (localization.h): the paths it has and the contents recognised, one bit per file
+    unsigned loc_paths[LOCALIZATIONS], loc_matches[LOCALIZATIONS];
 } ModInfo;
 
 // One file of a switched-on mod (runtime/services/fs.c): its path in the RomFS and on the host. `unpacked`: a folder named
@@ -83,7 +86,7 @@ bool mods_download_info(ModInfo *out);
 // downloaded copy (Settings > Online's status row says which one is used).
 const ModInfo *mods_own_code_mod(void);
 void mods_set_on(int i, bool on);  // menu: saved in settings.ini, applies the next time the game starts
-bool mods_changed(void);           // switched on or off since the game started
+bool mods_changed(void);           // a mod is on or off otherwise than when the game started
 int mods_applied(void);            // mods in use at this start (the crash notice mentions them)
 bool mods_dir_url(char *out, size_t cap);  // file:// URL of mods/ (made if missing): the menu's "Open mods folder"
 // fs.c: the switched-on mods' files, sorted by path (case-insensitive), one per path - from the first mod in the list

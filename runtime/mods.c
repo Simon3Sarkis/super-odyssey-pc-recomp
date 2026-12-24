@@ -25,7 +25,7 @@
 static ModInfo *g_mods;
 static int g_nmods;
 static bool g_managed;  // g_mods' last entry is the downloaded copy (not in the menu's list, mods_count)
-static bool g_scanned, g_changed;
+static bool g_scanned;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static bool is_dir(const char *p) {
@@ -65,6 +65,7 @@ static bool unpacked_dir(const char *name) {
     return n > 4 && !strcasecmp(name + n - 4, ".szs");
 }
 
+// rel: "romfs" or "exefs" at the top (localization.c's paths start with it)
 static int count_files(const char *dir, const char *rel, ModInfo *mod) {
     DIR *d = opendir(dir);
     if (!d) return 0;
@@ -78,10 +79,13 @@ static int count_files(const char *dir, const char *rel, ModInfo *mod) {
         if (is_dir(p) && !unpacked_dir(e->d_name)) n += count_files(p, r, mod);
         else {
             n++;
-            int file = mod ? localization_ptbr_file(r) : -1;
-            if (file >= 0) {
-                mod->ptbr_paths |= 1u << file;
-                if (localization_ptbr_matches(file, p)) mod->ptbr_matches |= 1u << file;
+            for (int l = 0; mod && l < LOCALIZATIONS; l++) {
+                int file = localization_file(localization_get(l), r);
+                if (file < 0) continue;
+                bool match = localization_matches(localization_get(l), file, p);
+                if (match) mod->loc_matches[l] |= 1u << file;
+                // (a patch is named after the game's version: one of the same name in another mod doesn't replace it)
+                if (match || !strncmp(r, "romfs/", 6)) mod->loc_paths[l] |= 1u << file;
             }
         }
     }
@@ -96,7 +100,7 @@ static ModInfo *add(ModInfo **v, int *n, int *cap, const char *root, const char 
     snprintf(m->root, sizeof m->root, "%s", root);
     strlcpy(m->id, id, sizeof m->id);
     mod_name(id, m->name, sizeof m->name);
-    m->on = !settings_mod_off(id);
+    m->on = m->start_on = !settings_mod_off(id);
     return m;
 }
 
@@ -337,7 +341,7 @@ bool mods_download_info(ModInfo *out) {
     out->code = true;
     snprintf(dir, sizeof dir, "%s/%s/romfs", root, folder);
     out->romfs = is_dir(dir);
-    if (out->romfs) out->files = count_files(dir, "", out);
+    if (out->romfs) out->files = count_files(dir, "romfs", out);
     code_state(out, codemod_known);
     return true;
 }
@@ -365,9 +369,11 @@ static void scan(const char *rel, int depth, ModInfo **v, int *n, int *cap) {
         if (!strcasecmp(e->d_name, "romfs")) {
             ModInfo *m = add(v, n, cap, MODS_DIR, r2);
             m->romfs = true;
-            m->files = count_files(h2, "", m);
+            m->files = count_files(h2, "romfs", m);
         } else if (!strcasecmp(e->d_name, "exefs") || !strcasecmp(e->d_name, "exefs_patches")) {  // (code_patches.c)
-            if (count_files(h2, "", NULL)) add(v, n, cap, MODS_DIR, r2)->code = true;  // (merged into its romfs/ mod below)
+            ModInfo *m = add(v, n, cap, MODS_DIR, r2);  // (merged into its romfs/ mod below)
+            m->code = count_files(h2, "exefs", m) > 0;
+            if (!m->code) (*n)--;
         } else if (depth < 6) {
             scan(r2, depth + 1, v, n, cap);
         }
@@ -416,6 +422,8 @@ static void scan_once(void) {
             for (int j = 0; j < n; j++) {
                 if (!v[j].romfs || !same_parent(v[i].id, v[j].id)) continue;
                 v[j].code = true;
+                for (int l = 0; l < LOCALIZATIONS; l++)
+                    v[j].loc_paths[l] |= v[i].loc_paths[l], v[j].loc_matches[l] |= v[i].loc_matches[l];
                 memmove(v + i, v + i + 1, sizeof *v * (n - i - 1));
                 n--, i--;
                 break;
@@ -550,12 +558,15 @@ const ModInfo *mods_own_code_mod(void) {
 void mods_set_on(int i, bool on) {
     if (i < 0 || i >= mods_count() || g_mods[i].on == on) return;
     g_mods[i].on = on;
-    g_changed = true;
     settings_set_mod_off(g_mods[i].id, !on);
     settings_save();
 }
 
-bool mods_changed(void) { return g_changed; }
+bool mods_changed(void) {
+    for (int i = 0; i < mods_count(); i++)
+        if (g_mods[i].on != g_mods[i].start_on) return true;
+    return false;
+}
 
 int mods_applied(void) {
     int n = 0;

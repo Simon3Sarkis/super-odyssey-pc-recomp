@@ -138,6 +138,10 @@ void odyssey_pose_begin(void) {
     capturing = true;
 }
 
+// A tick without sampling (a scene's set-up on 1.4.1 runs at the stock cadence): the last sampled tick's models may be
+// gone with their scene, and the hold can end between a tick's movement and its draw - which then read them.
+void odyssey_pose_forget(void) { model_count = previous_count = 0; }
+
 static void pose_record(uint64_t tick);
 static _Atomic uint64_t time_record_ns, time_draw_ns, time_rigid_ns, time_draws;
 void odyssey_pose_end(uint64_t tick) {

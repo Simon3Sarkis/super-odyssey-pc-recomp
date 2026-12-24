@@ -9,6 +9,7 @@ typedef struct OdysseyPoseFrame OdysseyPoseFrame;
 bool odyssey_pose_enabled(void);
 bool odyssey_motion_enabled(void);
 void odyssey_pose_begin(void);
+void odyssey_pose_forget(void);  // (a tick without sampling)
 void odyssey_pose_end(uint64_t tick);
 void odyssey_pose_player(uint64_t actor);
 void odyssey_pose_capture(Cpu *c);

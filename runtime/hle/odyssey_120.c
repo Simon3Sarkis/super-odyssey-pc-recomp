@@ -704,6 +704,7 @@ static void game_movement(Cpu *c) {
     simulation_tick++;
     bool sample = enabled && odyssey_pose_enabled();
     if (sample) odyssey_pose_begin();
+    else odyssey_pose_forget();
     original_game_movement(c);
     if (sample) odyssey_pose_end(simulation_tick);
 }

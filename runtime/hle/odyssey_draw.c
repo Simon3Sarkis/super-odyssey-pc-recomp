@@ -86,9 +86,21 @@ float odyssey_fov(float fovy) {
 // table is rewritten: Medium smooth to 3200, then steps of at most 4 (its last distance out of reach: the 15 never
 // comes); Smooth the first distance out of reach, so every character gets step 1 (as the game does in demos and camera
 // zooms). Every moving character's bones then go to the GPU each frame, yet no clear cost was measured in New Donk City
-// (Draw distance Very high, the same spot: 59 FPS in steps, 58 Smooth). 1.0.0 only (the table's place in 1.4.1 is not
-// known: unchanged). Called each stage tick (odyssey_warp.c stage_scene_control); a change applies at once.
+// (Draw distance Very high, the same spot: 59 FPS in steps, 58 Smooth). The table is found by its values in main's
+// read-only data, used only where they stand exactly once (1.0.0: main+0x1925c7c, 1.4.1: main+0xf1010c; preMovement is
+// the same code in both). Called each stage tick (odyssey_warp.c stage_scene_control); a change applies at once.
 typedef struct { float dist; int32_t step; } FarAnimRow;
+static FarAnimRow *far_anim_find(const FarAnimRow own[6], int *found) {
+    const Module *m = loader_module("main");
+    *found = 0;
+    if (!m) return NULL;
+    const uint8_t *p = (const uint8_t *)(uintptr_t)(m->base + m->ro_off);
+    const uint8_t *end = p + m->ro_size;
+    FarAnimRow *hit = NULL;
+    for (; p + 6 * sizeof(FarAnimRow) <= end; p += 4)
+        if (!memcmp(p, own, 6 * sizeof(FarAnimRow)) && (*found)++ == 0) hit = (FarAnimRow *)(uintptr_t)p;
+    return *found == 1 ? hit : NULL;
+}
 void odyssey_far_anim_apply(void) {
     static const FarAnimRow modes[3][6] = {
         {{1600.0f, 1}, {2400.0f, 2}, {3200.0f, 3}, {4800.0f, 4}, {6000.0f, 6}, {8000.0f, 8}},  // the game's own
@@ -98,17 +110,17 @@ void odyssey_far_anim_apply(void) {
     static int state = -1;  // -1 not checked, 0 not this game build (left alone), 1 the table found
     static int applied = 0;
     static int env = -2;
-    FarAnimRow *table = (FarAnimRow *)(uintptr_t)(MAIN_BASE + 0x1925c7cull);
+    static FarAnimRow *table;
     if (state < 0) {
         state = 0;
-        if (loader_main_is_v141()) {
-            LOG("[far-anim] game 1.4.1: distant animation left as the game has it\n");
+        int found;
+        table = far_anim_find(modes[0], &found);
+        if (!table) {
+            LOG("[far-anim] the distance table is in main's read-only data %d times, not once: left alone\n", found);
             return;
         }
-        if (memcmp(table, modes[0], sizeof modes[0])) {
-            LOG("[far-anim] the distance table isn't where 1.0.0 has it: left alone\n");
-            return;
-        }
+        LOG("[far-anim] the distance table at main+%#llx (game %s)\n", (unsigned long long)((uintptr_t)table - MAIN_BASE),
+            loader_main_is_v141() ? "1.4.1" : "1.0.0");
         state = 1;
         const char *e = getenv("ODYSSEY_FAR_ANIM");
         env = e && *e ? (atoi(e) < 0 ? 0 : atoi(e) > 2 ? 2 : atoi(e)) : -1;

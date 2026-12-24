@@ -2174,9 +2174,7 @@ static void tab_performance(void) {
         int pos = 3;  // default 60 FPS
         for (int i = 0; i < FPS_COUNT; i++) if (order[i] == g_settings.frame_rate) pos = i;
         static std::string fps_desc;
-        fps_desc = std::string(tr("Experimental above 60: on game version 1.4.1 the extra frames repeat the game's 60 updates "
-                                  "for now, so motion still looks like 60; on 1.0.0 Mario and the camera move in between."))
-                   + "\n\n" + tr(
+        fps_desc = std::string(tr("Experimental above 60.")) + "\n\n" + tr(
                    "Above 60, the game draws that many frames per second, each a real frame showing Mario, the camera and "
                    "the world where they are at that moment (no generated in-between images); gameplay itself - physics, "
                    "enemies, timers - keeps the game's own 60 steps a second, as it was made. 30 / 40 / 45 FPS caps save "

@@ -522,7 +522,7 @@ Off (the default). On if the game crashes with Out of graphics memory on a lapto
 Presets ||| 预设
 Apply low-end PC preset ||| 应用低配置 PC 预设
 For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Console mode Handheld (the game's lighter rendering), Memory use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture options off. Every one of them can be changed back in its own place. Console mode and Memory use apply at the next start. ||| 适用于较慢的 PC 和集成显卡：设置内部分辨率 75%、动态分辨率开、主机模式掌机（游戏更轻量的渲染）、内存占用低、帧率 60，并关闭抗锯齿、超分、帧生成和更高质量的画质选项。每一项都可在各自位置改回。主机模式和内存占用下次启动时生效。
-Experimental above 60: on game version 1.4.1 the extra frames repeat the game's 60 updates for now, so motion still looks like 60; on 1.0.0 Mario and the camera move in between. ||| 60 以上的实验性说明：游戏 1.4.1 版本中，附加帧目前只是重复游戏的 60 次更新，因此动作看起来仍是 60；1.0.0 版本中 Mario 和镜头会在帧间平滑移动。
+Experimental above 60. ||| 60 以上为实验性功能。
 Sets the lightest settings in one step. ||| 一步应用最轻量的设置。
 Only on a slow PC or integrated graphics. ||| 仅适用于较慢的 PC 或集成显卡。
 Motion blur ||| 动态模糊

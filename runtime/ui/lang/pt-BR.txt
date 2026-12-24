@@ -522,7 +522,7 @@ Off (the default). On if the game crashes with Out of graphics memory on a lapto
 Presets ||| Predefinições
 Apply low-end PC preset ||| Aplicar predefinição para PC fraco
 For slow PCs and integrated graphics: sets Internal resolution 75%, Dynamic resolution on, Console mode Handheld (the game's lighter rendering), Memory use Low, Frame rate 60, and anti-aliasing, upscaling, frame generation and the higher-quality picture options off. Every one of them can be changed back in its own place. Console mode and Memory use apply at the next start. ||| Para PCs lentos e vídeo integrado: define Resolução interna 75%, Resolução dinâmica ligada, Modo do console Portátil (a renderização mais leve do jogo), Uso de memória Baixo, Taxa de quadros 60, e desliga anti-aliasing, upscaling, geração de quadros e as opções de imagem de maior qualidade. Cada uma pode ser alterada de volta no seu lugar. Modo do console e Uso de memória valem na próxima inicialização.
-Experimental above 60: on game version 1.4.1 the extra frames repeat the game's 60 updates for now, so motion still looks like 60; on 1.0.0 Mario and the camera move in between. ||| Experimental acima de 60: na versão 1.4.1 do jogo os quadros extras repetem as 60 atualizações do jogo por enquanto, então o movimento ainda parece 60; na 1.0.0 o Mario e a câmera se movem entre elas.
+Experimental above 60. ||| Experimental acima de 60.
 Sets the lightest settings in one step. ||| Aplica as configurações mais leves de uma vez.
 Only on a slow PC or integrated graphics. ||| Só num PC lento ou com vídeo integrado.
 Motion blur ||| Desfoque de movimento

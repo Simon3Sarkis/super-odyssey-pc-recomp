@@ -23,6 +23,7 @@ static const OdysseyV141Sym ODYSSEY_V141_SYMS[] = {
     {"_ZNK10StageScene8drawMainEv", 0x7000473270ull},                                  // vtable slot 8
     {"_ZNK20DemoChangeWorldScene8drawMainEv", 0x7000446d80ull},                        // fuzzy 0.47, same size
     {"_ZNK9DemoScene8drawMainEv", 0x7000448390ull},                                   // vtable DemoScene slot 8
+    {"_ZNK14TitleMenuScene8drawMainEv", 0x70004a71a0ull},                              // vtable slot 8
     {"_ZN2al13getProjectionEPKNS_10IUseCameraEi", 0x70005b3e10ull},                    // code shape
     {"_ZN2al15getLookAtCameraEPKNS_10IUseCameraEi", 0x70005b3d60ull},                  // the call before getProjection in
                                                                                        // every Scene::drawMain; same shape

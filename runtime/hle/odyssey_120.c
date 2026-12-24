@@ -28,6 +28,7 @@ static bool hooks_ok, trace, extra_draw;
 uint64_t renderer_present_count(void);
 // (proc_draw) a scene prepared for extra draws drew in this frame / did in the last gameplay frame (odyssey_native_hz)
 static bool prepared_scene_drew, last_draw_known;
+static bool title_drew, title_on_show;  // (the same for the title screen's scene)
 static bool safe_scene_load = true;
 #define enabled odyssey_native_120_enabled()
 static GuestFn original_game_movement, original_draw, original_movement, original_stage_draw, original_flight_draw;
@@ -62,7 +63,12 @@ bool odyssey_native_120_enabled(void) {
     // also covers stage changes which reuse the same StageScene address.
     // (stereo 3D: only until the scene's first frames have been drawn - odyssey_scene_starting, hle/odyssey_warp.c)
     extern bool odyssey_scene_starting(void);
-    if (safe_scene_load && loader_main_is_v141() && (odyssey_stereo_on() ? odyssey_scene_starting() : odyssey_scene_cadence_warming()))
+    // The title screen before the first stage isn't held: no stage is being set up yet, and its draw is prepared
+    // (title_draw). From the first StageScene::init on the hold is as after any other scene.
+    extern int odyssey_first_scene_warmup(void);
+    bool title = !odyssey_stereo_on() && __atomic_load_n(&title_on_show, __ATOMIC_RELAXED) && !odyssey_first_scene_warmup();
+    if (safe_scene_load && !title && loader_main_is_v141() &&
+        (odyssey_stereo_on() ? odyssey_scene_starting() : odyssey_scene_cadence_warming()))
         return false;
     return true;
 }
@@ -842,7 +848,7 @@ static void flight_draw(Cpu *c) {
 static GuestFn original_title_draw;
 static void title_draw(Cpu *c) {  // (the title screen's scene: the kingdom drawn behind the menu)
     static bool logged;
-    prepared_scene_drew = true;
+    prepared_scene_drew = title_drew = true;
     if (enabled && extra_draw) prepare_extra_draw(c, "title screen", &logged);
     original_title_draw(c);
 }
@@ -960,7 +966,7 @@ static void dyntex_left(void) {
 static void proc_draw(Cpu *c) {
     if (enabled && extra_draw) allocator_extra_draw(c);
     dyntex_left();
-    if (!extra_draw) prepared_scene_drew = false;
+    if (!extra_draw) prepared_scene_drew = title_drew = false;
     // (the renderer is told which of the tick's draws this is, whatever scene draws: vulkan/exec.c renderer_extra_frame)
     if (rq_enabled()) rq_push(RQ_EXTRA_FRAME, NULL, enabled && extra_draw);
     {   // (stereo 3D: which eye this draw is for - 2: a flat draw, shown to both eyes; vulkan/exec.c renderer_stereo_eye)
@@ -971,6 +977,7 @@ static void proc_draw(Cpu *c) {
     }
     original_draw(c);
     odyssey_stereo_draw_end();
+    if (!extra_draw) __atomic_store_n(&title_on_show, title_drew, __ATOMIC_RELAXED);
     if (!extra_draw && prepared_scene_drew != last_draw_known) {
         static int nlog;
         if (enabled && nlog++ < 40)

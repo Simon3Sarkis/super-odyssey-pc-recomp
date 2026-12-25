@@ -382,7 +382,9 @@ static void stage_scene_control(Cpu *c) {
     // kingdom's arrival scene restarting it) overflowed the game's 512 KB scene heap ("sead halt") in some tours)
     if (g_next < g_nwarps && renderer_present_count() >= g_warps[g_next].at && now - g_scene_start > 120) warp_now(c, c->x[0]);
     surface_probe(c);
+    uint64_t scene = c->x[0];
     g_control(c);
+    { extern void odyssey_light_lists(Cpu *c, uint64_t scene); odyssey_light_lists(c, scene); }  // (hle/odyssey_light_lists.c)
 }
 
 // ---- ODYSSEY_LOG_SURFACE=<ticks> (debug; 1.4.1 and 1.0.0): every <ticks> gameplay ticks, the fluid surface each

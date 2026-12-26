@@ -13,7 +13,8 @@
   "start": {
     "program": ["SuperOdysseyRecomp.exe", "Super.Odyssey.PC.Recomp-linux-x86_64.AppImage"],
     "args": ["--play"],
-    "env": { "ODYSSEY_NO_UPDATE_CHECK": "1" }
+    "env": { "ODYSSEY_NO_UPDATE_CHECK": "1" },
+    "opens": "game"
   },
   "prepare": {
     "program": ["SuperOdysseyRecomp.exe", "Super.Odyssey.PC.Recomp-linux-x86_64.AppImage"],
@@ -187,7 +188,18 @@
   ],
   "system": {
     "windows": { "version": "10", "graphics": { "vulkan": "1.3" } },
-    "linux": { "glibc": "2.35", "graphics": { "vulkan": "1.3" } }
+    "linux": { "glibc": "2.35", "graphics": { "vulkan": "1.3" } },
+    "minimum": {
+      "os": "Windows 10/11 (x64)",
+      "gpu": "Vulkan 1.3 GPU (1.2 experimental)",
+      "ram": "8 GB",
+      "storage": "about 12 GB free disk space"
+    },
+    "recommended": {
+      "cpu": "AVX2 CPU recommended (older CPUs work, slower)",
+      "ram": "16 GB"
+    },
+    "notes": "Linux / Steam Deck (experimental): a Vulkan 1.3 driver, fuse3 if needed."
   },
   "exit_codes": { "0": "ok" }
 }

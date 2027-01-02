@@ -557,7 +557,7 @@ Snapshot Mode at full frame rate ||| 拍照模式全帧率
 The game holds Snapshot Mode (D-pad Down) to 30 FPS. On: it runs at 60 FPS like the rest of the game. Off: as on the Switch. Changes at once. ||| 游戏将拍照模式（十字键下）限制在 30 FPS。开：与游戏其他部分一样以 60 FPS 运行。关：与 Switch 相同。立即生效。
 Shadow distance ||| 阴影距离
 Very high (4x) ||| 超高 (4x)
-How far from the camera the sun's shadows are drawn: farther objects keep their shadows. High and Very high draw a second shadow map for the ground near Mario, which costs GPU time and video memory. Switch: as on the Switch. Changes at once. ||| 太阳阴影绘制的距离范围：更远的物体保留阴影。高和很高会为 Mario 附近的地面多绘制一张阴影贴图，会占用更多 GPU 时间和显存。Switch：与 Switch 相同。立即生效。
+How far from the camera the sun's shadows are drawn: farther objects keep their shadows, and from the next area loaded distant people, whom the game leaves without one, cast one too. High and Very high draw a second shadow map for the ground near Mario, which costs GPU time and video memory. Switch: as on the Switch. Changes at once. ||| 太阳阴影绘制的距离范围：更远的物体保留阴影；从下一个加载的区域起，远处原本没有阴影的行人也会投下阴影。高和很高会为 Mario 附近的地面多绘制一张阴影贴图，会占用更多 GPU 时间和显存。Switch：与 Switch 相同。立即生效。
 Shake button and key ||| 摇晃按键与键位
 Homing throw ||| 追踪投掷
 What the shake button and key do. Shake: the controller shaken while held, as on the Switch - with Cappy on Mario's head that is a spin throw; with Cappy out, a homing attack; and the shake moves (shaking a pole, rolling faster). Homing throw: one press throws Cappy and sends it homing at the nearest target (with Cappy already out: the homing attack alone) - never a spin; the Spin throw button does that (#137). ||| 摇晃按键与键位的功能。摇晃：按住期间游戏认为手柄正在被摇晃，与 Switch 相同——Cappy 在 Mario 头上时为旋转投掷；Cappy 已飞出时为追踪攻击；还包括摇晃动作（摇杆子、加速翻滚）。追踪投掷：按一下即投出 Cappy 并使其自动追踪最近的目标（Cappy 已飞出时：仅执行追踪攻击）——绝不会是旋转；旋转由旋转投掷按键完成（#137）。

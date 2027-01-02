@@ -11,6 +11,7 @@
 // the code and the layouts are the same in both versions.
 //
 // ODYSSEY_FONT_DROP=1 (testing): no stand-in is ever found; =2: and every other letter isn't ready either.
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,6 +29,11 @@ static const FontAddrs k_v141 = {0x70008decd0ull, 0x70008deb48ull, 0x70008debf8u
 static const FontAddrs *g_a = &k_v100;
 static int g_drop;
 static bool g_sizes;  // the map's font sizes changed (small_sizes)
+static _Atomic uint32_t g_sheet;  // the texture its letters are in: width << 16 | height
+
+// Is this texture the letters' sheet? (The renderer asks for a layout's draw, vulkan/exec.c; by its size: the game's own
+// fonts have sheets of other sizes.) Never with ODYSSEY_FONT_SMALL=0.
+bool odyssey_font_sheet(uint32_t w, uint32_t h) { return (w << 16 | (h & 0xffff)) == atomic_load(&g_sheet) && w; }
 
 // ScalableFont: the texture cache +0x10, the size +0x18, how a stand-in is picked +0x2f (2: always the alternate
 // character), U+2011 drawn as "-" +0x30, the face +0x32, the alternate character +0x34
@@ -103,6 +109,7 @@ static void get_glyph(Cpu *c) {
         n = stand_in(c, &f, f.alternate, code);
         width = n ? LD16(n + 0x4a) : 0;
     }
+    if (g_sizes) atomic_store(&g_sheet, LD32(f.cache + 0x28) << 16 | (LD32(f.cache + 0x2c) & 0xffff));
 #define NODE(o) (n ? LD16(n + (o)) : 0)
     ST16(out + 0x08, NODE(0x4c));
     ST16(out + 0x0a, NODE(0x46));

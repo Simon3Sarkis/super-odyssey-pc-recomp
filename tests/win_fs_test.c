@@ -103,6 +103,11 @@ uint8_t *sarc_fill_missing(const uint8_t *mod, size_t mod_n, const uint8_t *orig
     *out_n = 0, *added = 0;
     return NULL;
 }
+const uint8_t *sarc_find(const uint8_t *d, size_t n, const char *name, size_t *size) {
+    (void)d, (void)n, (void)name;
+    *size = 0;
+    return NULL;
+}
 uint8_t *sarc_with_files(const uint8_t *orig, size_t orig_n, const SarcFile *files, int nfiles, size_t *out_n,
                          int *replaced, uint32_t *align) {
     (void)orig, (void)orig_n, (void)files, (void)nfiles;

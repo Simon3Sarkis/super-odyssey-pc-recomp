@@ -97,6 +97,7 @@ typedef struct {
     bool comp_hdr;      // (the same composite: its body a function, comp_, run by an HDR / grading main - see comp_main)
     bool far_smooth;    // (the distant-view panorama: RGBM texels decoded before a B-spline enlargement, farSample)
     bool hud_smooth;    // (a layout's draw, key->hud_filter: enlarged textures through hudSample)
+    bool font_area;     // (key->hud_filter & 2, the system font's letters: drawn much smaller through fontSample)
     bool glsl;               // emit Vulkan GLSL: dialect-specific constructs here, the rest via glsl_rewrite()
     bool uses_gmem_store;    // STG present: the gmem buffer is not readonly
     uint32_t cbuf_need[18];  // highest constant vec4 index + 1 per cbuf (array size of the GLSL block)
@@ -712,6 +713,8 @@ static void glsl_sample(Ctx *c, char *out, int slot, const char *const *co, cons
     if (c->hud_smooth && !t->shadow && !off && lod_kind == 0 && ((type == TEXTYPE_2D && !layer) || (type == TEXTYPE_2D_ARRAY && layer))) {
         c->uses_rscale = true;
         snprintf(e, sizeof e, "hudSample%s(t%d, %s, rscale[%d])", layer ? "A" : "", slot, P, slot + 1);
+    } else if (c->font_area && !t->shadow && !off && lod_kind == 0 && type == TEXTYPE_2D_ARRAY && layer) {
+        snprintf(e, sizeof e, "fontSample(t%d, %s)", slot, P);
     } else if (c->far_smooth && slot == 0 && type == TEXTYPE_2D && !t->shadow && !off && lod_kind == 0 && !layer &&
         c->stage == STAGE_FRAGMENT) {
         c->uses_rscale = true;
@@ -2558,6 +2561,23 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
                "           g1.y * (g0.x * textureLod(src, vec2(a.x, b.y), lod) + g1.x * textureLod(src, b, lod));\n"
                "}\n");
     }
+    if (c->font_area) {
+        // The system font's letters are in one sheet (a 2D array texture) without smaller levels: a letter drawn much smaller than it is,
+        // as the kingdom map's small texts zoomed out, lost whole strokes between the texels one tap reads. Here such a
+        // letter's pixel is the average of the area it covers. Others are read as the game does.
+        sp(&s, "vec4 fontSample(sampler2DArray src, vec3 uvl) {\n"
+               "    vec2 size = vec2(textureSize(src, 0).xy), dx = dFdx(uvl.xy), dy = dFdy(uvl.xy);\n"
+               "    float m = max(length(dx * size), length(dy * size));\n"  // (texels a pixel)
+               "    if (!(m > 1.5)) return texture(src, uvl);\n"
+               "    int n = int(ceil(min(m, 4.0)));\n"
+               "    vec4 sum = vec4(0.0);\n"
+               "    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {\n"
+               "        vec2 at = (vec2(float(x), float(y)) + 0.5) / float(n) - 0.5;\n"
+               "        sum += textureLod(src, vec3(uvl.xy + dx * at.x + dy * at.y, uvl.z), 0.0);\n"
+               "    }\n"
+               "    return sum / float(n * n);\n"
+               "}\n");
+    }
     if (c->hud_smooth) {
         // HUD quality High (settings hud_quality; the draws of the game's layouts get this variant: key->hud_filter,
         // rscale[slot].z = the strength). The HUD's pictures and font glyphs are made for 720 lines; on a larger screen
@@ -2633,7 +2653,7 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
         sp(&s, "#define HUDTEX(c) textureLod(src, vec3(c, uvl.z), 0.0)\n"
                "vec4 hudSampleA(sampler2DArray src, vec3 uvl, vec4 rs) {\n"
                "    vec2 uv = uvl.xy;\n"
-               "    vec4 plain = texture(src, uvl);\n%s", body);
+               "    vec4 plain = %s(src, uvl);\n%s", c->font_area ? "fontSample" : "texture", body);
     }
     if (c->far_smooth) {
         // The distant view (the panorama behind every kingdom, e.g. the Lost Kingdom's sunset horizon): an RGBA8 image
@@ -3075,7 +3095,8 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
             }
             c->far_smooth = hash == 0x5e59c94e801f4d6cull;  // the distant view's G-buffer shader: 1.4.1
         }
-        c->hud_smooth = c->glsl && key->hud_filter;
+        c->hud_smooth = c->glsl && (key->hud_filter & 1);
+        c->font_area = c->glsl && (key->hud_filter & 2);
         c->omap_target = *(const uint32_t *)(sph + 0x48);
         c->omap_depth = (*(const uint32_t *)(sph + 0x4C) >> 1) & 1;
         // ImapGenericVector (SPH bytes 0x18..0x37, one per input, 2 bits per component: 1 constant, 2 perspective,

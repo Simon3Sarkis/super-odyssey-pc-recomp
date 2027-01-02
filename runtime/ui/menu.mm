@@ -1988,9 +1988,10 @@ static void tab_graphics(void) {
     {
         static const char *sd[] = {"Switch", "High (2x)", "Very high (4x)"};
         opt_choice("Shadow distance", &g_settings.shadow_distance, sd, 3, 0,
-                   "How far from the camera the sun's shadows are drawn: farther objects keep their shadows. High and "
-                   "Very high draw a second shadow map for the ground near Mario, which costs GPU time and video "
-                   "memory. Switch: as on the Switch. Changes at once.", false);
+                   "How far from the camera the sun's shadows are drawn: farther objects keep their shadows, and from the "
+                   "next area loaded distant people, whom the game leaves without one, cast one too. High and Very high "
+                   "draw a second shadow map for the ground near Mario, which costs GPU time and video memory. Switch: "
+                   "as on the Switch. Changes at once.", false);
         static const char *se[] = {"Switch", "Soft"};
         opt_choice("Shadow edges", &g_settings.shadow_soft, se, 2, 0,
                    "Soft: shadow edges fade over a short distance instead of stepping from light to dark, which also "

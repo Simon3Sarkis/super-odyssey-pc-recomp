@@ -161,7 +161,8 @@ typedef struct {
     int fov;                 // field of view, percent of the game's (100-150; wider in tan space: hle/odyssey_draw.c)
     int shadow_walls;        // Shadows on walls: 0 off (translate.c shadowFacing), 1 as the Switch, a strip down the wall under Mario
     int shadow_soft;         // Shadow edges: 0 as the Switch, 1 soft (each shadow-map compare averaged: translate.c softShadow)
-    int shadow_distance;     // 0 as the Switch, 1 high (2x), 2 very high (4x): how far the sun's shadows reach (hle/odyssey_draw.c)
+    int shadow_distance;     // 0 as the Switch, 1 high (2x), 2 very high (4x): how far the sun's shadows reach (hle/odyssey_draw.c);
+                             // from 1 on distant people cast one too (services/fs.c stand_ins)
     bool snapshot_full_rate; // Snapshot Mode not held to 30 FPS (nvn/objects.c nvnQueuePresentTexture, #123)
     bool first_person_mario; // the first-person view starts the way Mario faces, not the camera (hle/odyssey_120.c, #118)
     bool mouse_no_recenter;  // the follow camera doesn't turn by itself while the mouse has it (hle/odyssey_120.c, #88)

@@ -12010,6 +12010,24 @@ static void draw_(CmdRec *r, bool indexed) {
             }
         }
     }
+    // The system font's letters (the kingdom map's texts) drawn at less than two thirds of their size keep their strokes
+    // (translate.c fontSample). The game's other fonts are read as the game does.
+    if (ui_mark && pr && pr->fi) {
+        extern bool odyssey_font_sheet(uint32_t w, uint32_t h);  // hle/odyssey_font.c
+        bool sheet = false;
+        for (int i = 0; i < pr->fi->ntex && !sheet; i++) {
+            if (pr->fi->tex[i].type != TEXTYPE_2D_ARRAY || pr->fi->tex[i].shadow) continue;
+            NvnTexture *t = shader_texture_object(1, &pr->fi->tex[i]);
+            sheet = t && odyssey_font_sheet(t->width, t->height);
+        }
+        if (sheet) {
+            uint8_t was = fkey.hud_filter;
+            fkey.hud_filter |= 2;
+            Prog *pt = get_program(st.program, &vkey, &fkey);
+            if (pt && atomic_load(&pt->state) == 1) pr = pt;
+            else fkey.hud_filter = was;
+        }
+    }
     // Shadows on walls Off (settings shadow_walls 0; ODYSSEY_SHADOW_WALLS=0/1, tests): Mario's shadow stays on the ground
     // (translate.c shadowFacing). Until that version is built, the game's own is drawn.
     {
@@ -12465,6 +12483,15 @@ have_pipe:
         if (off < 0) off = getenv("ODYSSEY_NO_DEPTH_BIAS") != NULL;
         bool on = (st.poly[3] & 4) && !off;
         if (on) memcpy(f, st.poly_offset, sizeof f);
+        // Decals that lie on each other (New Donk City's crosswalks and patches of asphalt) are kept apart by a constant
+        // offset of 1 to 4.5 units, a unit being one step of the depth: from the top of a building less than the depth's
+        // own rounding, so they took turns while the camera moved. Four times that; offsets of 32 units and more stay
+        // as they are, and all of them in their order. With Draw distance above Switch. ODYSSEY_DECAL_OFFSET=<factor>,
+        // 1: as the game has it.
+        static float env = -1;
+        if (env < 0) { const char *e = getenv("ODYSSEY_DECAL_OFFSET"); env = e ? (float)atof(e) : 0; if (!(env >= 1 && env <= 64)) env = 0; }
+        float dk = env > 0 ? env : g_settings.draw_distance > 0 ? 4 : 1;
+        if (on && dk > 1 && f[0] == 0 && f[1] < 0) f[1] = fmaxf(f[1] * dk, fminf(f[1], -8 * dk));
         if (equal_tol) { f[1] -= 8; on = true; }  // (see the EQUAL comment above: a few depth ulps nearer)
         if (ss_need(SS_DBE, ss.dbe == (VkBool32)on)) { ss.dbe = on; D_dyn(cb, DQD_DBE, on); }
         if (ss_need(SS_DB, !memcmp(ss.db, f, sizeof f))) { memcpy(ss.db, f, sizeof f); D_depth_bias(cb, f[1], f[2], f[0]); }

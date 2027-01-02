@@ -224,7 +224,8 @@ static bool tex_scalable(const NvnTexture *t) {
 // Shadow quality (settings shadow_quality; ODYSSEY_SHADOW_SCALE=<1..4> for tests): the game's shadow maps - square
 // depth-only 2D (array) targets - drawn at 1x / 2x / 4x their size, through the same scaling as the screen-sized
 // targets (viewports, copies, size queries), so shadow edges are that much finer. At most 8192 a side. Applies to
-// shadow maps the game creates from then on (it does at each kingdom load).
+// shadow maps the game creates from then on (it does at each kingdom load). Down to 128 x 128: Pauline and others have a
+// map of their own that small, a texel 2 to 4 cm wide; Low leaves those as they are.
 static float shadow_factor(void) {
     static float env = -1.0f;
     if (env < 0.0f) env = getenv("ODYSSEY_SHADOW_SCALE") ? (float)atof(getenv("ODYSSEY_SHADOW_SCALE")) : 0.0f;
@@ -243,7 +244,7 @@ static float half_effects_factor(const NvnTexture *t) {
 
 static bool tex_shadow_map(const NvnTexture *t) {
     return (t->target == 1 || t->target == 4) && t->samples <= 1 && !(t->flags & 0x4) && renderer_format_is_depth(t->format) &&
-           t->width == t->height && t->width >= 256 && !nvn_flags_linear(t->flags);
+           t->width == t->height && t->width >= (shadow_factor() < 1 ? 256 : 128) && !nvn_flags_linear(t->flags);
 }
 static float half_effects_factor(const NvnTexture *t);
 static float tex_factor(const TexBackend *b, const NvnTexture *t, bool y) {

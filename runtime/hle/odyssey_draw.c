@@ -300,3 +300,149 @@ void odyssey_near_fade_install(uint64_t update, uint64_t wiggler_update) {
     if ((original_wiggler_dither = dispatch_lookup(wiggler_update)))
         hle_override(wiggler_update, wiggler_dither_update, "Odyssey draw distance: the Wigglers' far fade");
 }
+
+// Pauline, Peach and Bowser at the church have a small shadow map of their own: the shade on their body and a sharp
+// shadow on the ground. Each tick the game compares their way to the camera with a fixed 2000 (20 m;
+// rs::trySwitchDepthToSelfShadow): farther away they are drawn into the sun's map only, both gone at once - the camera
+// raised a little over Pauline is enough. Here: with a longer Shadow distance that is as many times farther. The game
+// calls the function directly, so the map is told to be hidden already during the character's own tick and the game leaves
+// it alone (hidden and shown again each tick it is never drawn: a map just shown waits for the next frame).
+// Over the last 10 m of the longer distance the map fades in (+0x5c, ShadowDensity: 0 in the game's files, 1 no shadow), and
+// the character stays in the sun's map until it is fully there. ODYSSEY_SELF_SHADOW=0: 2000 always.
+enum { SELF_SHADOWED = 6 };
+static GuestFn original_self_shadowed[SELF_SHADOWED];
+static struct { uint64_t map, show, on_model, off_model, camera, trans; } self_shadow_fn;
+static uint64_t ask(Cpu *c, uint64_t fn, uint64_t x0) {
+    c->x[0] = x0, c->x[1] = 0;
+    guest_call(c, fn);
+    return c->x[0];
+}
+// Pauline's map (al::DepthShadowMapInfo; +0x2c: the box around her that it covers, min and max) ends about a metre to each
+// side of her, but the bag she holds out reaches farther: its shadow was cut off in a straight line. 1.6 m with
+// Shadow quality High and up, where its texels are still finer than the Switch's.
+static void whole_bag(uint64_t info) {
+    static const float game[6] = {-106, -8, -98, 110, 282, 82}, whole[6] = {-160, -8, -160, 160, 282, 160};
+    bool finer = g_settings.shadow_quality == 1 || g_settings.shadow_quality == 2;
+    if (finer && !memcmp((void *)(uintptr_t)(info + 0x2c), game, sizeof game)) memcpy((void *)(uintptr_t)(info + 0x2c), whole, sizeof whole);
+}
+static void self_shadowed_tick(Cpu *c, GuestFn original) {
+    uint64_t actor = c->x[0], shadows = *(uint64_t *)(uintptr_t)(actor + 0xd0);  // (al::ShadowKeeper; +8: its DepthShadowMapCtrl)
+    uint64_t maps = shadows ? *(uint64_t *)(uintptr_t)(shadows + 8) : 0;
+    static const float FADE = 1000;
+    uint64_t info = maps ? ask(c, self_shadow_fn.map, maps) : 0;
+    if (!info) {
+        c->x[0] = actor;
+        original(c);
+        return;
+    }
+    uint8_t *hidden = (uint8_t *)(uintptr_t)(info + 0x80);
+    float *density = (float *)(uintptr_t)(info + 0x5c), k = odyssey_shadow_distance(), was = *density, faint = 0;
+    bool ours = false, in_reach = false;
+    whole_bag(info);
+    if (k > 1.0f || was > 0) {
+        const float *eye = (const float *)(uintptr_t)ask(c, self_shadow_fn.camera, actor + 0x30);  // (al::IUseCamera)
+        const float *at = (const float *)(uintptr_t)ask(c, self_shadow_fn.trans, actor);
+        float x = eye[0] - at[0], y = eye[1] - at[1], z = eye[2] - at[2], d = sqrtf(x * x + y * y + z * z);
+        in_reach = d < 2000.0f * k, ours = in_reach && d >= 2000.0f;
+        if (ours) faint = fmaxf(0, 1 - (2000.0f * k - d) / FADE);
+    }
+    bool held = ours && !*hidden;
+    if (held) *hidden = 1;
+    c->x[0] = actor;
+    original(c);
+    if (!in_reach) return;
+    bool appears = ours && !held;
+    if (held) *hidden = 0;
+    else if (appears) ask(c, self_shadow_fn.show, actor);
+    if (faint > 0 ? !appears && was == 0 : appears || was > 0) ask(c, faint > 0 ? self_shadow_fn.on_model : self_shadow_fn.off_model, actor);
+    *density = faint;
+}
+#define SELF_SHADOWED_TICK(n) static void self_shadowed_##n(Cpu *c) { self_shadowed_tick(c, original_self_shadowed[n]); }
+SELF_SHADOWED_TICK(0) SELF_SHADOWED_TICK(1) SELF_SHADOWED_TICK(2) SELF_SHADOWED_TICK(3) SELF_SHADOWED_TICK(4) SELF_SHADOWED_TICK(5)
+void odyssey_self_shadow_install(uint64_t base, bool v141) {
+    const char *e = getenv("ODYSSEY_SELF_SHADOW");
+    if (e && !atoi(e)) return;
+    // TalkNpc, SessionMayorNpc::movement; TokimekiMayorNpc, Peach, WorldTravelingPeach, KoopaChurch::control
+    static const uint32_t ticks[2][SELF_SHADOWED] = {{0x3ddb38, 0x3c0a74, 0x3e95a4, 0x3ad5c4, 0x3eff4c, 0x8baf8},
+                                                     {0x388040, 0x36f2b0, 0x390680, 0x35da80, 0x396130, 0x81470}};
+    static const HostFn with[SELF_SHADOWED] = {self_shadowed_0, self_shadowed_1, self_shadowed_2, self_shadowed_3, self_shadowed_4, self_shadowed_5};
+    // al::DepthShadowMapCtrl::getDepthShadowMapInfo; al::showDepthShadowMap (by index), onDepthShadowModel, offDepthShadowModel, getCameraPos, getTrans
+    self_shadow_fn.map = base + (v141 ? 0x796450 : 0xa17658);
+    self_shadow_fn.show = base + (v141 ? 0x793110 : 0xa13560), self_shadow_fn.off_model = base + (v141 ? 0x794390 : 0xa1500c);
+    self_shadow_fn.on_model = base + (v141 ? 0x794370 : 0xa14ff8);
+    self_shadow_fn.camera = base + (v141 ? 0x5b3e60 : 0x83bbe4), self_shadow_fn.trans = base + (v141 ? 0x66d810 : 0x8ee66c);
+    for (int i = 0; i < SELF_SHADOWED; i++) {
+        uint64_t at = base + ticks[v141][i];
+        if ((original_self_shadowed[i] = dispatch_lookup(at))) hle_override(at, with[i], "Odyssey characters' own shadow maps: as far as Shadow distance");
+    }
+}
+
+// Mario's shadow on the ground below him, in the air: the game casts it straight down, as far as he is high and at most
+// 40 m (PlayerConst's ShadowDropLengthMax). Falling from higher up it was there all at once. With a longer Shadow distance
+// it reaches 10 m farther and fades in over those, by the map's own fade towards its far end (al::DepthShadowMapInfo's
+// bottom gradation: +0x14 the length, +0x78 on, +0x7c how long), which the game leaves off while he is in the air.
+// PlayerActorHakoniwa::updateModelShadowDropLength; its fields are the same in 1.0.0 and 1.4.1. ODYSSEY_HIGH_SHADOW=0: as before.
+static GuestFn original_drop_length;
+static struct { uint64_t name, find; bool v141; } drop_length_fn;
+static void drop_length(Cpu *c) {
+    static const float FADE = 1000;
+    static struct { uint64_t info; float length, fade; uint8_t on; } game;  // (what the game had set, where it was changed)
+    uint64_t player = c->x[0], model = *(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)(player + 0x158) + 0x10) + 0x98);
+    uint64_t constants = *(uint64_t *)(uintptr_t)(player + 0x130), shadows = *(uint64_t *)(uintptr_t)(model + 0xd0);
+    uint64_t maps = shadows ? *(uint64_t *)(uintptr_t)(shadows + 8) : 0, info = 0;
+    if (maps) {
+        guest_call(c, drop_length_fn.name);
+        c->x[1] = c->x[0], c->x[0] = maps;
+        guest_call(c, drop_length_fn.find);
+        info = c->x[0];
+    }
+    float *length = (float *)(uintptr_t)(info + 0x14), *fade = (float *)(uintptr_t)(info + 0x7c);
+    uint8_t *on = (uint8_t *)(uintptr_t)(info + 0x78);
+    if (info && game.info == info) *length = game.length, *fade = game.fade, *on = game.on;
+    game.info = 0;
+    c->x[0] = player;
+    original_drop_length(c);
+    if (!info || odyssey_shadow_distance() <= 1.0f) return;
+    int slot = (drop_length_fn.v141 ? 0x110 : 0x108) + (*(uint8_t *)(uintptr_t)(player + 0x2d0) ? 8 : 0);  // (the longest it may be)
+    c->x[0] = constants;
+    guest_call(c, *(uint64_t *)(uintptr_t)(*(uint64_t *)(uintptr_t)constants + slot));
+    if (*length < sreg(c, 0) || *on) return;
+    game.info = info, game.length = *length, game.fade = *fade, game.on = *on;
+    *length += FADE, *fade = FADE, *on = 1;
+}
+void odyssey_drop_length_install(uint64_t base, bool v141) {
+    const char *e = getenv("ODYSSEY_HIGH_SHADOW");
+    uint64_t at = base + (v141 ? 0x3bfe00 : 0x41d4e8);
+    // PlayerFunction::getPlayerDepthGroundShadowName, al::DepthShadowMapCtrl::tryFindDepthShadowMapInfo
+    drop_length_fn.name = base + (v141 ? 0x3ea590 : 0x447ed0), drop_length_fn.find = base + (v141 ? 0x7963e0 : 0xa175f0), drop_length_fn.v141 = v141;
+    if ((!e || atoi(e)) && (original_drop_length = dispatch_lookup(at)))
+        hle_override(at, drop_length, "Odyssey Mario's shadow on the ground: fades in from high up");
+}
+
+// New Donk City's traffic lights with a block on them (CityBlockQuestion): the block hangs 3 m above the ground, its
+// shadow box starts 2.7 m below it, and it is left out as soon as a ball of 1.5 m around it is out of the picture - its
+// shadow was gone from the ground with it, well inside the picture when looking down. BlockQuestion::init does make that
+// ball larger by the shadow's length, but not by where the shadow starts. With Shadow distance above Switch, from the
+// next area loaded. ODYSSEY_BLOCK_SHADOWS=0: as before.
+static GuestFn original_block_init;
+static uint64_t expand_clipping;  // al::expandClippingRadiusByShadowLength(actor, a centre of its own or NULL, length)
+static void block_init(Cpu *c) {
+    uint64_t actor = c->x[0];
+    original_block_init(c);
+    if (odyssey_shadow_distance() <= 1.0f) return;
+    uint64_t shadows = *(uint64_t *)(uintptr_t)(actor + 0xd0), masks = shadows ? *(uint64_t *)(uintptr_t)shadows : 0;  // (al::ShadowMaskCtrl)
+    if (!masks || *(int32_t *)(uintptr_t)masks < 1) return;
+    const uint8_t *mask = **(const uint8_t ***)(uintptr_t)(masks + 8);
+    float below = -*(const float *)(mask + 0x1c), length = below + *(const float *)(mask + 0x40);  // (its offset's y, its drop length)
+    if (below <= 0) return;
+    memcpy(&c->v[0], &length, 4);
+    c->x[0] = actor, c->x[1] = 0;
+    guest_call(c, expand_clipping);
+}
+void odyssey_block_shadow_install(uint64_t base, bool v141) {
+    const char *e = getenv("ODYSSEY_BLOCK_SHADOWS");
+    uint64_t init = base + (v141 ? 0x1f68c0 : 0x21e0e0);
+    expand_clipping = base + (v141 ? 0x65a6e0 : 0x8d73dc);
+    if ((!e || atoi(e)) && (original_block_init = dispatch_lookup(init)))
+        hle_override(init, block_init, "Odyssey blocks: in the picture as long as their shadow is");
+}

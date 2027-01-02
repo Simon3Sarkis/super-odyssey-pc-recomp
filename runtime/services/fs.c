@@ -27,7 +27,8 @@ static const char *g_save_dir;  // the save files' folder, chosen once per start
 static int romfs_fd = -1;
 
 // ------------------------------------------------------------------ RomFS file index (offset -> path)
-typedef struct { uint64_t start, size; char *path; int fd; const uint8_t *mem; uint8_t *owned; } Overlay;  // (owned: mem to free)
+typedef struct StandIn StandIn;  // (stand_ins)
+typedef struct { uint64_t start, size; char *path; int fd; const uint8_t *mem; uint8_t *owned; StandIn *stand_in; } Overlay;  // (owned: mem to free)
 // in-image patches (copies of RomFS tables with changes): header, dir meta, file hash, file meta
 typedef struct { uint64_t off, size; uint8_t *data; } Patch;
 static Patch patches[12];
@@ -42,6 +43,7 @@ static RomFile *rom_files;
 static int rom_nfiles;
 static uint64_t rom_data_off;
 
+static void stand_in_free(StandIn *s);
 // (objects and their host handles, below: closes the IFile / IDirectory handles a reboot would otherwise leak)
 static void hostobjs_close_all(void);
 
@@ -52,6 +54,7 @@ RT_ON_RESET(fs_reset) {
         if (ov[i].fd >= 0) close(ov[i].fd);
         free(ov[i].path);
         free(ov[i].owned);
+        stand_in_free(ov[i].stand_in);
     }
     for (int i = 0; i < npatches; i++) free(patches[i].data);  // (ov_meta and the extended table are among these)
     for (int i = 0; i < rom_nfiles; i++) free(rom_files[i].path);
@@ -430,6 +433,112 @@ static uint8_t *mod_archive_fill(int fd, const RomFile *rf, const ModFile *m, si
     return res;
 }
 
+// The data of file `i` replaced: its entry in the file-meta table (in a copy) points past the end of the image, where
+// `mem` (owned from here on) or, NULL, the host file `path` is served from.
+static void rom_replace(int fd, const uint8_t *fmeta, uint64_t foff, uint64_t fsz, int i, uint8_t *mem, const char *path, uint64_t size) {
+    if (!ov_meta) {
+        ov_meta = malloc(fsz);
+        memcpy(ov_meta, fmeta, fsz);
+        ov_meta_off = foff;
+        ov_meta_size = fsz;
+        struct stat rs;
+        fstat(fd, &rs);
+        ov_end = (rs.st_size + 0xF) & ~0xFull;
+    }
+    uint64_t rel = ov_end - rom_data_off;
+    memcpy(ov_meta + rom_files[i].meta + 8, &rel, 8);
+    memcpy(ov_meta + rom_files[i].meta + 0x10, &size, 8);
+    if (ov_n == ov_cap) { ov_cap = ov_cap ? ov_cap * 2 : 256; ov = realloc(ov, sizeof *ov * ov_cap); }
+    ov[ov_n++] = (Overlay){ov_end, size, mem || !path ? NULL : strdup(path), -1, mem, mem};
+    ov_end = (ov_end + size + 0xF) & ~0xFull;
+}
+
+// Shadow distance High and up: from some 60 m on the game shows people as simpler stand-ins (ObjectData/<X>Low: New Donk
+// City, Shiveria) that aren't on its list of what casts a shadow (their InitExecutor.byml lacks the drawer the full model
+// <X> has). Such a stand-in gets the full model's list, out of the player's own game files. Characters only: the city's
+// buildings have stand-ins too, but the full ones' list asks for a collision theirs lack, and the game stops there.
+// Each has room in the file table from the start; which of the two archives it is, is decided when the game reads it: the
+// setting applies from the next area loaded. A mod that brings the stand-in keeps its own. ODYSSEY_FAR_SHADOWS=0/1
+// overrides the setting (tests).
+struct StandIn {
+    char *path;
+    uint64_t off, size, full_off, full_size, room;  // (in the image: the stand-in's archive, the full model's)
+    uint8_t *made;                                  // the changed archive, from the first read that wants it
+    size_t made_n;
+    bool tried, casts;
+};
+enum { STAND_IN_LIST = 32768 };  // (room for the longer list, and for the archive aligned anew: 8 KB in the game's)
+static uint8_t *rom_archive(int fd, uint64_t off, uint64_t size, uint8_t head[16], size_t *n) {
+    uint8_t *raw = malloc(size), *d = NULL;
+    if (raw && size > 16 && pread(fd, raw, size, (off_t)off) == (ssize_t)size) {
+        memcpy(head, raw, 16);
+        d = yaz0_decode(raw, size, n);
+    }
+    free(raw);
+    return d;
+}
+static bool lists_shadow(const uint8_t *byml, size_t n) {
+    static const char drawer[] = "デプスシャドウ[キャラクター]";  // (the game's name for it: depth shadow [character])
+    for (size_t i = 0; i + sizeof drawer - 1 <= n; i++) if (!memcmp(byml + i, drawer, sizeof drawer - 1)) return true;
+    return false;
+}
+static void stand_in_make(int fd, StandIn *s) {
+    uint8_t head[16], other[16], *res = NULL;
+    size_t low_n = 0, full_n = 0, old_n = 0, list_n = 0, sarc_n = 0, res_n = 0;
+    uint8_t *low = rom_archive(fd, s->off, s->size, head, &low_n), *full = rom_archive(fd, s->full_off, s->full_size, other, &full_n);
+    const uint8_t *old = low ? sarc_find(low, low_n, "InitExecutor.byml", &old_n) : NULL;
+    const uint8_t *list = full ? sarc_find(full, full_n, "InitExecutor.byml", &list_n) : NULL;
+    if (old && list && !lists_shadow(old, old_n) && lists_shadow(list, list_n)) {
+        SarcFile f = {"InitExecutor.byml", list, (uint32_t)list_n};
+        int replaced = 0;
+        uint32_t align = 4;
+        uint8_t *sarc = sarc_with_files(low, low_n, &f, 1, &sarc_n, &replaced, &align);
+        if (sarc && replaced == 1) res = yaz0_store(sarc, sarc_n, head, &res_n);
+        free(sarc);
+        if (res && res_n > s->room) free(res), res = NULL;
+        LOG("[fs] shadow distance: %s %s\n", s->path, res ? "casts a shadow" : "can't be changed, left as it is");
+    }
+    free(low), free(full);
+    s->made = res, s->made_n = res_n;
+}
+static void stand_in_free(StandIn *s) { if (s) free(s->path), free(s->made), free(s); }
+static ssize_t stand_in_read(int fd, StandIn *s, uint8_t *dst, uint64_t n, uint64_t in) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
+    if (!in) {  // (decided at its start, so that the rest of the same read is the same file)
+        const char *e = getenv("ODYSSEY_FAR_SHADOWS");
+        s->casts = e && *e ? atoi(e) != 0 : g_settings.shadow_distance > 0;
+        if (s->casts && !s->tried) s->tried = true, stand_in_make(fd, s);
+    }
+    bool made = s->casts && s->made;
+    pthread_mutex_unlock(&lock);
+    uint64_t size = made ? s->made_n : s->size;
+    if (in >= size) return 0;
+    if (n > size - in) n = size - in;
+    if (!made) return pread(fd, dst, n, (off_t)(s->off + in));
+    memcpy(dst, s->made + in, n);
+    return (ssize_t)n;
+}
+static void stand_ins(int fd, const uint8_t *fmeta, uint64_t foff, uint64_t fsz, ModFile *mf, int nmf) {
+    if (!game_is_odyssey()) return;
+    static const char dir[] = "ObjectData/", end[] = "Low.szs";
+    for (int i = 0, n = rom_nfiles; i < n; i++) {
+        const char *p = rom_files[i].path;
+        size_t l = strlen(p);
+        uint8_t h[16];
+        if (strncmp(p, dir, sizeof dir - 1) || l < sizeof dir + sizeof end || strcmp(p + l - (sizeof end - 1), end) || (nmf && mods_find(mf, nmf, p))) continue;
+        int full = 0;
+        while (full < n && (strncmp(rom_files[full].path, p, l - (sizeof end - 1)) || strcmp(rom_files[full].path + l - (sizeof end - 1), ".szs"))) full++;
+        if (full == n || rom_files[i].size < 16 || pread(fd, h, sizeof h, (off_t)rom_files[i].off) != (ssize_t)sizeof h || memcmp(h, "Yaz0", 4)) continue;
+        uint64_t raw = ((uint64_t)h[4] << 24 | h[5] << 16 | h[6] << 8 | h[7]) + STAND_IN_LIST, room = 16 + raw + (raw + 7) / 8;
+        StandIn *s = calloc(1, sizeof *s);
+        *s = (StandIn){.path = strdup(p), .off = rom_files[i].off, .size = rom_files[i].size, .full_off = rom_files[full].off,
+                       .full_size = rom_files[full].size, .room = room > rom_files[i].size ? room : rom_files[i].size};
+        rom_replace(fd, fmeta, foff, fsz, i, NULL, NULL, s->room);
+        ov[ov_n - 1].stand_in = s;
+    }
+}
+
 static void rom_index(int fd) {
     uint64_t h[10];
     if (pread(fd, h, sizeof h, 0) != (ssize_t)sizeof h) return;
@@ -475,29 +584,10 @@ static void rom_index(int fd) {
         if (m->unpacked && !merged) { mods_tally(m->mod, MOD_SKIPPED); continue; }  // (the game's own copy stays)
         mods_tally(m->mod, MOD_REPLACED);
         replaced++;
-        if (!ov_meta) {
-            ov_meta = malloc(fsz);
-            memcpy(ov_meta, fmeta, fsz);
-            ov_meta_off = foff;
-            ov_meta_size = fsz;
-            struct stat rs;
-            fstat(fd, &rs);
-            ov_end = (rs.st_size + 0xF) & ~0xFull;
-        }
-        uint64_t rel = ov_end - rom_data_off, size = merged ? merged_n : m->size;
-        memcpy(ov_meta + rom_files[i].meta + 8, &rel, 8);
-        memcpy(ov_meta + rom_files[i].meta + 0x10, &size, 8);
-        if (ov_n == ov_cap) { ov_cap = ov_cap ? ov_cap * 2 : 256; ov = realloc(ov, sizeof *ov * ov_cap); }
-        ov[ov_n].start = ov_end;
-        ov[ov_n].size = size;
-        ov[ov_n].path = merged ? NULL : strdup(m->host);
-        ov[ov_n].fd = -1;
-        ov[ov_n].mem = merged;
-        ov[ov_n].owned = merged;
-        ov_n++;
-        ov_end = (ov_end + size + 0xF) & ~0xFull;
+        rom_replace(fd, fmeta, foff, fsz, i, merged, m->host, merged ? merged_n : m->size);
     }
     if (replaced) LOG("[fs] mods: %d romfs files replaced\n", replaced);
+    stand_ins(fd, fmeta, foff, fsz, mf, nmf);
     if (ov_meta) { patches[npatches++] = (Patch){ov_meta_off, ov_meta_size, ov_meta}; }
     add_new_files(fd, h, dmeta, dsz, fsz, mf, nmf);
     mods_files_free(mf, nmf);
@@ -540,6 +630,8 @@ static ssize_t romfs_read(int fd, uint8_t *dst, uint64_t size, uint64_t off) {
             if (ov[i].mem) {  // in-memory blob (the extended file table)
                 r = in < ov[i].size ? (ssize_t)(n < ov[i].size - in ? n : ov[i].size - in) : 0;
                 memcpy(dst + done, ov[i].mem + in, (size_t)r);
+            } else if (ov[i].stand_in) {
+                r = stand_in_read(fd, ov[i].stand_in, dst + done, n, in);
             } else {
                 static pthread_mutex_t ov_fd_lock = PTHREAD_MUTEX_INITIALIZER;
                 int ofd = ov[i].fd;
